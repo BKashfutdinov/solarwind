@@ -1,9 +1,10 @@
 """Schematic (modelled, not SPICE/SGP4) Sun-Earth L1 halo and libration-transfer tracks.
 
-L1 is at +260 R_E sunward. Halo: ellipse centred on L1, semi-axes
-(12, 15, 8) R_E, period 180 d. Libration transfer: Kepler ellipse
-perigee 1.066 -> apogee 260 R_E, half-period 96 h, reusing lunar Kepler
-solver with apogee override. Velocities are GSM derivatives (analytic).
+L1 is at +235 R_E sunward (canonical ``libration.SUN_EARTH_L1_RE``;
+260 R_E is only a scene viewport range). Halo: ellipse centred on L1,
+semi-axes (12, 15, 8) R_E, period 180 d. Libration transfer: Kepler
+ellipse perigee 1.066 -> apogee 235 R_E, half-period 96 h. Velocities
+are GSM derivatives (analytic).
 """
 import math
 from datetime import timedelta
@@ -12,7 +13,7 @@ from solarwind.domain.coords.time_frames import _as_utc
 from solarwind.domain.types import OrbitPoint
 from solarwind.application.sim.lunar_transfer import _state
 
-L1_RE = 260.0
+from solarwind.application.sim.libration import SUN_EARTH_L1_RE as L1_RE
 HALO_AXES_RE = (12.0, 15.0, 8.0)  # x, y, z semi-axes about L1
 HALO_PERIOD_HOURS = 180.0 * 24.0
 
@@ -51,7 +52,7 @@ def propagate_halo(start, end=None, step=None, times=None, r_mp_re=10.0, **kw):
     while t<=end: pts.append(halo_point(start,t,r_mp_re=r_mp_re)); t+=step
     return pts
 
-def libration_transfer_point(start, dt, r_mp_re=10.0, perigee_re=1.066, apogee_re=260.0, transfer_hours=96.0, phase_deg=0.0):
+def libration_transfer_point(start, dt, r_mp_re=10.0, perigee_re=1.066, apogee_re=235.0, transfer_hours=96.0, phase_deg=0.0):
     start=_as_utc(start); dt=_as_utc(dt)
     elapsed=(dt-start).total_seconds()
     if elapsed<0: raise ValueError(f"dt {dt} is before start {start}")

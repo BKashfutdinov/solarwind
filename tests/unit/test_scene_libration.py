@@ -8,5 +8,5 @@ def test_presets():
         s=serialize_scene(build_scene(drivers=D, orbit=name, window_min=1440, now=NOW))
         assert s["orbit_kind"]==kind and s["libration_point_gsm"]==list(marker)
         assert s["is_schematic_trajectory"] is True and s["schematic"] is True
-    assert max(abs(p["gsm_re"][0]-260.0) for p in serialize_scene(build_scene(drivers=D, orbit="l1_halo", window_min=1440, now=NOW))["orbit"])<13.0
+    assert max(abs(p["gsm_re"][0]-235.0) for p in serialize_scene(build_scene(drivers=D, orbit="l1_halo", window_min=1440, now=NOW))["orbit"])<13.0
     assert max((p["gsm_re"][0]**2+p["gsm_re"][1]**2)**0.5 for p in serialize_scene(build_scene(drivers=D, orbit="l1_transfer", window_min=4320, now=NOW))["orbit"])>230.0

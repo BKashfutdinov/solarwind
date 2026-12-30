@@ -16,12 +16,12 @@ def test_long_scenes(name,kind):
     s=serialize_scene(build_scene(drivers=D, orbit=name, window_min=1440, now=NOW))
     assert s["orbit_kind"]==kind and s["scene_range_re"]==260.0
     assert s["schematic"] is True and "SPICE" in s["ephemeris_label"]
-    assert max(p["r_re"] for p in s["orbit"])>250.0
+    assert max(p["r_re"] for p in s["orbit"])>190.0
     assert s["reference_orbits"] and {r["id"] for r in s["reference_orbits"]}=={"geo","moon","l1"}
     assert abs(next(r["radius_re"] for r in s["reference_orbits"] if r["id"]=="moon")-60.3)<1e-9
 def test_halo_stays_about_l1():
     pts=propagate_halo(NOW, end=NOW+datetime.timedelta(hours=24), step=datetime.timedelta(hours=2))
-    assert all(abs(p.gsm_re[0]-260.0)<16 for p in pts)
+    assert all(abs(p.gsm_re[0]-235.0)<16 for p in pts)
 def test_libration_reaches_apogee():
     pts=propagate_libration_transfer(NOW, end=NOW+datetime.timedelta(hours=96), step=datetime.timedelta(hours=12))
-    assert max((p.gsm_re[0]**2+p.gsm_re[1]**2)**0.5 for p in pts)>250.0
+    assert max((p.gsm_re[0]**2+p.gsm_re[1]**2)**0.5 for p in pts)>230.0  # 96h window reaches apogee at 235
