@@ -212,7 +212,7 @@ def field_lines_2d(plane, imf=(0.0, 0.0, 0.0), p_dyn=2.0, dst_nt=0.0, n_lines=8,
 
 
 def build_cross_section(plane="xz", drivers=None, p_dyn=None, bz_nt=None,
-                       imf=None, dst_nt=0.0, n_lines=8, n_points=72):
+                       imf=None, dst_nt=0.0, n_lines=8, n_points=72, libration_point_gsm=None):
     """Full JSON-serialisable cross-section dict for one plane."""
     _validate_plane(plane)
     if drivers is not None and hasattr(drivers, "as_dict"):
@@ -241,6 +241,8 @@ def build_cross_section(plane="xz", drivers=None, p_dyn=None, bz_nt=None,
         "field_lines": field_lines_2d(plane, imf=imf, p_dyn=p_dyn, dst_nt=dst_nt,
                                        n_lines=n_lines),
         "regimes": regime_polygons(plane, p_dyn, bz_nt, n=n_points),
+        "libration_point_gsm": libration_point_gsm,
+        "earth_magnetosphere_inset": {"center_re": [0.0, 0.0, 0.0], "r_mp_re": round(subsolar_magnetopause_re(p_dyn, bz_nt), 4), "scale": "mini-inset (Earth/magnetosphere at origin)"} if libration_point_gsm else None,
     }
 
 

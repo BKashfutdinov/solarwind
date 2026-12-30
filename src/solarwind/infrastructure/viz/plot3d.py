@@ -42,6 +42,17 @@ def _build_figure_from_scene(scene):
                                    line=dict(color=m.get("color", "cyan"), width=2, dash=m.get("dash", "solid")), showlegend=show,
                                    hovertemplate="x %{x:.1f} y %{y:.1f} z %{z:.1f}"))
     orb = scene.get("orbit", [])
+    kind = scene.get("orbit_kind", "")
+    if kind in ("l1_transfer", "libration_transfer"):
+        fig.add_trace(go.Scatter3d(x=[p["gsm_re"][0] for p in orb], y=[p["gsm_re"][1] for p in orb],
+                                   z=[p["gsm_re"][2] for p in orb], mode="markers+lines",
+                                   name="transfer_phase", marker=dict(size=3, color="#ff8c1a"),
+                                   line=dict(color="#ff8c1a", width=3, dash="dash"), showlegend=True))
+    elif kind in ("halo", "l1_halo", "l2_halo", "eml1_halo"):
+        fig.add_trace(go.Scatter3d(x=[p["gsm_re"][0] for p in orb], y=[p["gsm_re"][1] for p in orb],
+                                   z=[p["gsm_re"][2] for p in orb], mode="markers+lines",
+                                   name="halo_phase", marker=dict(size=3, color="#e056e8"),
+                                   line=dict(color="#e056e8", width=3, dash="solid"), showlegend=True))
     ts = scene.get("timestamp_utc", "")
     past = [p for p in orb if p["time"] <= ts]; future = [p for p in orb if p["time"] > ts]
     if past:
@@ -106,6 +117,16 @@ def _build_figure_from_scene(scene):
         fig.add_trace(go.Scatter3d(x=[mm[0]], y=[mm[1]], z=[mm[2]], mode="markers", name="moon_marker",
                                    marker=dict(size=5, color="#e8eef5"), showlegend=False,
                                    text=["Moon ~60.3 R_E"], hovertemplate="Moon %{text}"))
+    if scene.get("libration_point_gsm"):
+        mm = scene["libration_point_gsm"]
+        label = scene.get("ephemeris_label") or "L1/L2"
+        fig.add_trace(go.Scatter3d(x=[mm[0]], y=[mm[1]], z=[mm[2]], mode="markers",
+                                   name="libration_point_gsm", marker=dict(size=7, color="#ffd166", symbol="diamond"),
+                                   text=[f"L1/L2 {mm[0]:.1f} R_E"], hovertemplate="L1/L2 %{text}", showlegend=False))
+        if scene.get("orbit_kind") in ("halo", "l1_halo", "l2_halo", "eml1_halo") and orb:
+            fig.add_trace(go.Scatter3d(x=[p["gsm_re"][0] for p in orb], y=[p["gsm_re"][1] for p in orb],
+                                       z=[p["gsm_re"][2] for p in orb], mode="lines", name="halo_loop",
+                                       line=dict(color="#e056e8", width=2, dash="solid"), showlegend=False))
     # Reference orbits layer (default off/dashed when show_all_orbits off;
     # always present in data as dashed grey contours for the toggle).
     for ref in scene.get("reference_orbits", []):

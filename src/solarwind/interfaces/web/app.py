@@ -151,6 +151,10 @@ def _cockpit_html(scene):
         return list(zip(d.get("x", []), d.get(axis, [])))
     def poly(d, axis, fill):
         return f'<polygon points="{_svg_path(pts(d, axis), scale=scale2d)}" fill="{fill}" stroke="none"/>'
+    libration_marker = scene.get("libration_point_gsm")
+    def libration_svg(axis):
+        if not libration_marker: return ""
+        return f'<circle cx="{450.0+libration_marker[0]*scale2d:.1f}" cy="{180.0-(libration_marker[2] if axis=="z" else libration_marker[1])*scale2d:.1f}" r="6" fill="none" stroke="#ffd166" stroke-width="2"/><text x="{450.0+libration_marker[0]*scale2d:.1f}" y="{170.0-(libration_marker[2] if axis=="z" else libration_marker[1])*scale2d:.1f}" fill="#ffd166">L1/L2 {libration_marker[0]:.1f} R_E</text><g id="magnetosphere-inset"><circle cx="80" cy="320" r="{10*scale2d:.1f}" fill="none" stroke="#2fd67e" stroke-dasharray="3 3"/><text x="80" y="340" fill="#2fd67e">Earth magnetosphere mini-inset</text></g>'
     def belt_circles(axis):
         out = []
         for r in (1.5, 2.5, 3.5, 4.5):
@@ -265,7 +269,7 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 </div>
 <svg id="slice2d" viewBox="0 0 900 360" preserveAspectRatio="xMidYMid meet">
 <defs><marker id="tail-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#ff8c1a"/></marker></defs>
-<g id="slice-xz-g">
+<g id="slice-xz-g">{libration_svg('z')}
 {poly(sl_xz.get('bow_shock', {}), 'z', 'rgba(79,195,247,0.18)')}{poly(sl_xz.get('magnetopause', {}), 'z', 'rgba(47,214,126,0.18)')}<g><rect x="{450.0-20*scale2d:.1f}" y="{180.0-scale2d:.1f}" width="{12*scale2d:.1f}" height="{2*scale2d:.1f}" fill="rgba(255,90,90,0.55)" stroke="#ff5a5a" stroke-width="1.5" stroke-dasharray="5 3"/><line x1="{450.0-20*scale2d:.1f}" y1="180" x2="{450.0-8*scale2d:.1f}" y2="180" stroke="#ff5a5a" stroke-width="2"/><line x1="{450.0-8*scale2d:.1f}" y1="180" x2="{450.0-20*scale2d:.1f}" y2="180" stroke="#ff8c1a" stroke-width="2" marker-end="url(#tail-arrow)"/><text x="{450.0-20*scale2d:.1f}" y="{180.0-1.6*scale2d:.1f}" fill="#ff8c1a">tail toward -X</text></g>
 {belt_circles('z')}
 <polyline points="{_svg_path(pts(sl_xz.get('magnetopause', {}), 'z'), scale=scale2d)}" fill="none" stroke="#ff8c1a" stroke-width="2"/>
@@ -273,7 +277,7 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 <circle cx="450" cy="180" r="{scale2d:.1f}" fill="rgba(30,100,180,0.5)" stroke="#8fd7ff"/>
 <text x="20" y="20" fill="#8fd7ff">+Z North</text><text x="860" y="20" text-anchor="end" fill="#8fd7ff">+X Sun</text>
 </g>
-<g id="slice-xy-g" style="display:none">
+<g id="slice-xy-g" style="display:none">{libration_svg('y')}
 {poly(sl_xy.get('bow_shock', {}), 'y', 'rgba(79,195,247,0.18)')}{poly(sl_xy.get('magnetopause', {}), 'y', 'rgba(47,214,126,0.18)')}<g><rect x="{450.0-20*scale2d:.1f}" y="{180.0-scale2d:.1f}" width="{12*scale2d:.1f}" height="{2*scale2d:.1f}" fill="rgba(255,90,90,0.55)" stroke="#ff5a5a" stroke-width="1.5" stroke-dasharray="5 3"/><line x1="{450.0-20*scale2d:.1f}" y1="180" x2="{450.0-8*scale2d:.1f}" y2="180" stroke="#ff5a5a" stroke-width="2"/><line x1="{450.0-8*scale2d:.1f}" y1="180" x2="{450.0-20*scale2d:.1f}" y2="180" stroke="#ff8c1a" stroke-width="2" marker-end="url(#tail-arrow)"/><text x="{450.0-20*scale2d:.1f}" y="{180.0-1.6*scale2d:.1f}" fill="#ff8c1a">tail toward -X</text></g>
 {belt_circles('y')}
 <polyline points="{_svg_path(pts(sl_xy.get('magnetopause', {}), 'y'), scale=scale2d)}" fill="none" stroke="#ff8c1a" stroke-width="2"/>
