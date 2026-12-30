@@ -92,9 +92,16 @@ def _trace_one(params, seed, step=0.3, max_steps=160, r_min=1.05, r_max=35.0):
         return pts
     return list(reversed(walk(-1))) + [tuple(float(v) for v in seed)] + walk(1)
 
-def _field_lines_and_meta(drivers, n_lines=8, **kw):
-    """Single trace: return (lines, meta) computed in one pass."""
-    p_dyn = dynamic_pressure_npa(drivers["n_cm3"], drivers["v_kms"])
+def _field_lines_and_meta(drivers, n_lines=8, p_dyn=None, **kw):
+    """Single trace: return (lines, meta) computed in one pass.
+
+    ``p_dyn`` is computed once here when not supplied; callers that
+    already computed it (e.g. ``build_scene``) pass it in so it is
+    not recomputed.  ``field_lines`` / ``field_line_meta`` are thin
+    wrappers over this single tracing place.
+    """
+    if p_dyn is None:
+        p_dyn = dynamic_pressure_npa(drivers["n_cm3"], drivers["v_kms"])
     params = ExternalFieldParams(imf=(drivers["bx"], drivers["by"], drivers["bz"]), p_dyn=p_dyn)
     lines = []; meta = []
     for k in range(n_lines):
@@ -113,11 +120,13 @@ def _field_lines_and_meta(drivers, n_lines=8, **kw):
                          dash="dash" if is_open else "solid"))
     return lines, meta
 
-def field_lines(drivers, n_lines=8, **kw):
-    return _field_lines_and_meta(drivers, n_lines=n_lines, **kw)[0]
+def field_lines(drivers, n_lines=8, p_dyn=None, **kw):
+    """Thin wrapper: lines from the single ``_field_lines_and_meta`` trace."""
+    return _field_lines_and_meta(drivers, n_lines=n_lines, p_dyn=p_dyn, **kw)[0]
 
-def field_line_meta(drivers, n_lines=8, **kw):
-    return _field_lines_and_meta(drivers, n_lines=n_lines, **kw)[1]
+def field_line_meta(drivers, n_lines=8, p_dyn=None, **kw):
+    """Thin wrapper: meta from the single ``_field_lines_and_meta`` trace."""
+    return _field_lines_and_meta(drivers, n_lines=n_lines, p_dyn=p_dyn, **kw)[1]
 
 def orbit_track(tle=DEFAULT_TLE, now=None, window_min=30, step_min=2, r_mp=None,
                drivers: Drivers | dict | None = None):
@@ -207,7 +216,7 @@ def build_scene(drivers=None, tle=DEFAULT_TLE, drivers_provider=None, **kw):
     r_mp = subsolar_magnetopause_re(p_dyn, drivers.bz)
     grids = surface_grids(p_dyn, drivers.bz)
     n_lines = kw.get("n_lines", 8)
-    field_lines_list, field_line_meta_list = _field_lines_and_meta(drivers.as_dict(), n_lines=n_lines)
+    field_lines_list, field_line_meta_list = _field_lines_and_meta(drivers.as_dict(), n_lines=n_lines, p_dyn=p_dyn)
     return Scene(
         timestamp_utc=now, live=bool(drivers.live),
         dst_nt=float(drivers.as_dict().get("dst_nt", 0.0) or 0.0),
