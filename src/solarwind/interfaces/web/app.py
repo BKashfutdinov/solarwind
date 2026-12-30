@@ -33,6 +33,15 @@ def scene(n_lines: int = Query(8, ge=1, le=32),
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return build_scene(tle_preset=tle_preset, window_min=window_minutes, n_lines=n_lines)
 
+def _fmt_timestamp_utc(ts):
+    """ISO timestamp -> HH:MM:SS UTC (fallback: raw string)."""
+    try:
+        from datetime import datetime
+        dt = datetime.fromisoformat(str(ts))
+        return dt.strftime("%H:%M:%S") + " UTC"
+    except Exception:
+        return str(ts)
+
 def _svg_path(points, scale=55, cx=120, cy=120):
     return " ".join(f"{cx + x*scale:.1f},{cy - z*scale:.1f}" for x, z in points)
 
@@ -42,6 +51,8 @@ def _cockpit_html(scene):
     mp = sl.get("magnetopause", {}); bs = sl.get("bow_shock", {})
     mp_pts = list(zip(mp.get("x", []), mp.get("z", [])))
     bs_pts = list(zip(bs.get("x", []), bs.get("z", [])))
+    r_bs = max((math.hypot(x, z) for x, z in zip(bs.get("x", []), bs.get("z", []))), default=0.0)
+    scale2d = 120.0 / max(r_bs, 15.0)  # dynamic: max(r_bs, 15) R_E fits in 240px
     orb = scene.get("orbit", [])
     now_idx = max(range(len(orb)), key=lambda i: orb[i]["time"] <= scene.get("timestamp_utc", "")) if orb else 0
     # Actually choose last point at/before timestamp (string compare works for ISO)
@@ -74,7 +85,7 @@ input[type=range]{{width:100%}}
 <span class="metric">R_mp <b id="m-rmp">{scene.get('r_mp_re')}</b> R_E</span>
 <span class="metric">Bz <b id="m-bz">{scene.get('bz_gsm_nt')}</b> nT</span>
 <span class="metric">Dst <b id="m-dst">{scene.get('dst_nt', 0)}</b> nT</span>
-<span id="m-time">{scene.get('timestamp_utc')}</span>
+<span id="m-time">{_fmt_timestamp_utc(scene.get("timestamp_utc", ""))}</span>
 <button id="btn-tle">TLE</button>
 <button id="btn-window">Window</button>
 <button id="btn-refresh">Refresh</button>
@@ -85,6 +96,8 @@ input[type=range]{{width:100%}}
 <h3>REGIME / STATUS</h3><div id="regime">—</div>
 <h3>MLT</h3><div id="mlt">—</div>
 <h3>Alt (R_E)</h3><div id="alt">—</div>
+<h3>r (R_E)</h3><div id="r-re">—</div>
+<h3>Alt (km)</h3><div id="alt-km">—</div>
 <h3>LAYERS</h3>
 <label><input type="checkbox" data-layer="earth" checked> Earth</label>
 <label><input type="checkbox" data-layer="magnetopause" checked> Magnetopause</label>
@@ -94,9 +107,9 @@ input[type=range]{{width:100%}}
 <label><input type="checkbox" data-layer="dipole" checked> Dipole axis</label>
 <h3>2D X-Z slice</h3>
 <svg id="slice2d" viewBox="0 0 240 240" width="240" height="240" style="background:#05070d;border:1px solid #223">
-<polyline points="{_svg_path(mp_pts)}" fill="none" stroke="#ff8c1a" stroke-width="2"/>
-<polyline points="{_svg_path(bs_pts)}" fill="none" stroke="#2fd67e" stroke-width="1.5" stroke-dasharray="4 3"/>
-<circle cx="120" cy="120" r="55" fill="rgba(30,100,180,0.5)" stroke="#8fd7ff"/>
+<polyline points="{_svg_path(mp_pts, scale=scale2d)}" fill="none" stroke="#ff8c1a" stroke-width="2"/>
+<polyline points="{_svg_path(bs_pts, scale=scale2d)}" fill="none" stroke="#2fd67e" stroke-width="1.5" stroke-dasharray="4 3"/>
+<circle cx="120" cy="120" r="{scale2d:.1f}" fill="rgba(30,100,180,0.5)" stroke="#8fd7ff"/>
 <line id="vel2d" x1="120" y1="120" x2="120" y2="120" stroke="#ff5a5a" stroke-width="2"/>
 <circle id="sat2d" cx="120" cy="120" r="5" fill="#ff5a5a"/>
 <text x="8" y="14" fill="#8fd7ff">+X Sun</text><text x="8" y="235" fill="#8fd7ff">+Z North</text>
@@ -123,6 +136,7 @@ function update(i){{ if(!orb.length) return; idx=Math.max(0,Math.min(orb.length-
  document.getElementById('regime').textContent=p.regime;
  document.getElementById('mlt').textContent=(p.mlt_h!==undefined?p.mlt_h:p.mlt)+' h';
  document.getElementById('alt').textContent=p.alt_re;
+ document.getElementById('r-re').textContent=p.r_re; document.getElementById('alt-km').textContent=(p.alt_re!==undefined?p.alt_re*6378.135:null);
  document.getElementById('scrub-label').textContent=p.time+'  '+p.regime;
  const g=gd(); if(g&&window.Plotly){{
    let ii=findTrace('NOW'); if(ii>=0) Plotly.restyle(g,{{x:[p.gsm_re[0]],y:[p.gsm_re[1]],z:[p.gsm_re[2]],text:[p.time+' MLT '+p.mlt_h+' '+p.regime]}},[ii]);
@@ -130,10 +144,10 @@ function update(i){{ if(!orb.length) return; idx=Math.max(0,Math.min(orb.length-
      const v=p.velocity_gsm_kms, s=0.05;
      Plotly.restyle(g,{{x:[p.gsm_re[0],p.gsm_re[0]+v[0]*s],y:[p.gsm_re[1],p.gsm_re[1]+v[1]*s],z:[p.gsm_re[2],p.gsm_re[2]+v[2]*s]}},[vi]);}}
  }}
- const sat=document.getElementById('sat2d'); if(sat){{sat.setAttribute('cx',120+p.gsm_re[0]*55); sat.setAttribute('cy',120-p.gsm_re[2]*55);}}
+ const sat=document.getElementById('sat2d'); if(sat){{sat.setAttribute('cx',120+p.gsm_re[0]*{scale2d}); sat.setAttribute('cy',120-p.gsm_re[2]*{scale2d});}}
  const vel=document.getElementById('vel2d'); if(vel&&p.velocity_gsm_kms){{
-   vel.setAttribute('x1',120+p.gsm_re[0]*55); vel.setAttribute('y1',120-p.gsm_re[2]*55);
-   vel.setAttribute('x2',120+(p.gsm_re[0]+p.velocity_gsm_kms[0]*0.05)*55); vel.setAttribute('y2',120-(p.gsm_re[2]+p.velocity_gsm_kms[2]*0.05)*55);}}
+   vel.setAttribute('x1',120+p.gsm_re[0]*{scale2d}); vel.setAttribute('y1',120-p.gsm_re[2]*{scale2d});
+   vel.setAttribute('x2',120+(p.gsm_re[0]+p.velocity_gsm_kms[0]*0.05)*{scale2d}); vel.setAttribute('y2',120-(p.gsm_re[2]+p.velocity_gsm_kms[2]*0.05)*{scale2d});}}
 }}
 document.getElementById('scrub').addEventListener('input',e=>update(parseInt(e.target.value,10)));
 document.getElementById('play').addEventListener('click',()=>{{if(timer) return; timer=setInterval(()=>update(idx+1>=orb.length?0:idx+1),500);}});
