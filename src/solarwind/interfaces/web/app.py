@@ -31,16 +31,7 @@ def scene(n_lines: int = Query(8, ge=1, le=32),
         tle_for_preset(tle_preset)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    data = build_scene(tle_preset=tle_preset, window_min=window_minutes, n_lines=n_lines)
-    if n_lines != 8:
-        from solarwind.application.scene_builder import field_lines
-        data["field_lines"] = field_lines(data["drivers"], n_lines=n_lines)
-        try:
-            from solarwind.application.scene_builder import field_line_meta
-            data["field_line_meta"] = field_line_meta(data["drivers"], n_lines=n_lines)
-        except Exception:
-            pass
-    return data
+    return build_scene(tle_preset=tle_preset, window_min=window_minutes, n_lines=n_lines)
 
 def _svg_path(points, scale=55, cx=120, cy=120):
     return " ".join(f"{cx + x*scale:.1f},{cy - z*scale:.1f}" for x, z in points)
