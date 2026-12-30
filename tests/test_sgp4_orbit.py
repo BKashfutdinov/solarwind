@@ -3,12 +3,10 @@ import os, sys, math, datetime
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
-from coords.gsm import classify_orbit_point
+from coords.gsm import (RE_KM, classify_orbit_point, gmst_deg, eci_to_ecef,
+                        sun_position_eci, gsm_basis, ecef_to_gsm, eci_to_gsm)
 from models.fields import subsolar_magnetopause_re
-from sim.sgp4_orbit import (
-    RE_KM, parse_tle, gmst_deg, eci_to_ecef, sun_position_eci, gsm_basis,
-    ecef_to_gsm, eci_to_gsm, propagate_point, propagate_time_series, run,
-)
+from sim.sgp4_orbit import parse_tle, propagate_point, propagate_time_series, run
 
 LINE1 = "1 00005U 58002B   00179.78495062  .00000023  00000-0  28098-4 0  4753"
 LINE2 = "2 00005  34.2682 348.7242 1859667 331.7664  19.3264 10.82419157413667"
@@ -176,3 +174,12 @@ def test_run_returns_and_prints(capsys):
               step=datetime.timedelta(minutes=10))
     assert len(pts) == 2
     assert "->" in capsys.readouterr().out
+
+def test_coordinate_helpers_live_in_coords_gsm_not_sgp4_orbit():
+    # Helpers are defined in coords.gsm (imported, not defined, in sim).
+    import coords.gsm as gsm_mod, inspect
+    for name in ("gmst_deg", "eci_to_ecef", "sun_position_eci", "gsm_basis",
+                 "ecef_to_gsm", "eci_to_gsm"):
+        fn = getattr(gsm_mod, name)
+        assert fn.__module__ == "coords.gsm"
+        assert inspect.getsourcefile(fn).endswith("coords/gsm.py")

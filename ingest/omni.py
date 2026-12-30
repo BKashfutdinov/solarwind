@@ -10,7 +10,7 @@ Hourly OMNI2 (``omni2_YYYY.dat``):
 
 1-minute HRO (``omni_minYYYYMM.asc``):
     https://spdf.gsfc.nasa.gov/pub/data/omni/high_res_omni/monthly_1min/
-    45 whitespace-separated fields, one per minute, likewise unified.
+    46 whitespace-separated fields, one per minute, likewise unified.
 
 Both formats use ``9``-filled dummy values for missing data
 (e.g. ``999.9`` for an nT field, ``99999.99`` for a flux).  Those are
@@ -42,7 +42,7 @@ import sqlite3
 import time
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 
 __all__ = [
@@ -102,6 +102,11 @@ _HRO_FILL = {
     "pc_n": 999.99, "magnetosonic_mach": 99.9,
 }
 
+# Fields whose fill (dummy) values can appear with either sign, so the
+# fill test must use abs(val) >= threshold (e.g. -999.9 for a B field).
+_NEGATIVE_FILL_FIELDS = frozenset(
+    {"bx_gsm", "by_gsm", "bz_gsm", "dst_nt", "electric_field_mv_m"})
+
 # Plausible physical ranges (inclusive).  NaN (missing) passes validation.
 _RANGES = {
     "speed_km_s": (0.0, 2000.0), "density_cm3": (0.0, 1000.0),
@@ -137,22 +142,49 @@ class OmniRecord:
     b_mag: float = math.nan
     dst_nt: float = math.nan
     kp: float = math.nan
-    extra: dict = None
+    extra: dict = field(default_factory=dict)
 
     def __post_init__(self):
+        # Single source of truth for range validation: every numeric
+        # field, whether a dataclass attribute or an ``extra`` entry,
+        # is checked here exactly once (fill conversion happens
+        # earlier, in _build_record, before construction).
         if self.timestamp.tzinfo is None:
             raise OmniValidationError("timestamp must be timezone-aware (UTC)")
-        for name in ("speed_km_s", "density_cm3", "temperature_k",
-                     "pressure_npa", "bx_gsm", "by_gsm", "bz_gsm",
-                     "b_mag", "dst_nt", "kp"):
-            v = getattr(self, name)
-            if math.isfinite(v) and name in _RANGES:
-                lo, hi = _RANGES[name]
-                if not (lo <= v <= hi):
-                    raise OmniValidationError(
-                        f"{name}={v!r} outside [{lo}, {hi}]")
         if self.resolution not in ("hourly", "1min"):
             raise OmniValidationError(f"unknown resolution {self.resolution!r}")
+        if self.extra is None:
+            raise OmniValidationError("extra must be a dict, not None")
+        _validate_ranges(
+            {name: getattr(self, name) for name in (
+                "speed_km_s", "density_cm3", "temperature_k",
+                "pressure_npa", "bx_gsm", "by_gsm", "bz_gsm",
+                "b_mag", "dst_nt", "kp")},
+            extra=self.extra)
+
+
+def _validate_ranges(values, extra=None):
+    """Validate every numeric value against _RANGES (NaN passes).
+
+    The only range-validation entry point; called from
+    OmniRecord.__post_init__ on the final (fill-converted) values,
+    including ``extra`` entries. _build_record does not validate
+    ranges itself.
+    """
+    for name, val in values.items():
+        if isinstance(val, (int, float)) and not isinstance(val, bool) \
+                and math.isfinite(val) and name in _RANGES:
+            lo, hi = _RANGES[name]
+            if not (lo <= val <= hi):
+                raise OmniValidationError(f"{name}={val!r} outside [{lo}, {hi}]")
+    if extra:
+        for name, val in extra.items():
+            if isinstance(val, (int, float)) and not isinstance(val, bool) \
+                    and math.isfinite(val) and name in _RANGES:
+                lo, hi = _RANGES[name]
+                if not (lo <= val <= hi):
+                    raise OmniValidationError(
+                        f"extra[{name!r}]={val!r} outside [{lo}, {hi}]")
 
 
 def _parse_float(tok, name):
@@ -181,13 +213,12 @@ def _validate_time(year, doy, hour, minute=0):
 def _build_record(timestamp, resolution, raw, fill, extra):
     fields = {}
     for name, val in raw.items():
-        if math.isfinite(val) and name in fill and val >= fill[name]:
-            val = math.nan
-        if math.isfinite(val) and name in _RANGES:
-            lo, hi = _RANGES[name]
-            if not (lo <= val <= hi):
-                raise OmniValidationError(
-                    f"{name}={val!r} outside [{lo}, {hi}] at {timestamp}")
+        if math.isfinite(val) and name in fill:
+            if name in _NEGATIVE_FILL_FIELDS:
+                if abs(val) >= fill[name]:
+                    val = math.nan
+            elif val >= fill[name]:
+                val = math.nan
         fields[name] = val
     kwargs = {k: fields.pop(k) for k in (
         "speed_km_s", "density_cm3", "temperature_k", "pressure_npa",
@@ -215,7 +246,7 @@ def parse_omni2_line(line: str) -> OmniRecord:
 
 
 def parse_hro_line(line: str) -> OmniRecord:
-    """Parse one HRO 1-minute line (45 whitespace-separated fields)."""
+    """Parse one HRO 1-minute line (46 whitespace-separated fields)."""
     toks = line.split()
     if len(toks) < 46:
         raise OmniValidationError(
@@ -246,14 +277,19 @@ def hro_url(year: int, month: int) -> str:
     return HRO_URL_TEMPLATE.format(year=year, month=month)
 
 
+def _is_http_404(exc) -> bool:
+    return isinstance(exc, urllib.error.HTTPError) and exc.code == 404
+
+
 def fetch_bytes(url: str, retries: int = 3, timeout: float = 30.0,
-               backoff: float = 1.0, fetcher=None) -> bytes:
+               backoff: float = 1.0, fetcher=None, retry_404: bool = False) -> bytes:
     """Fetch ``url`` with exponential-backoff retries.
 
     ``fetcher(url, timeout) -> bytes`` is injectable for tests; the
-    default uses urllib.  Retries on URLError / HTTP 5xx (and 429);
-    a 404 is retried too, then reported -- SPDF sometimes lags, but a
-    permanently missing year eventually raises ``OmniFetchError``.
+    default uses urllib.  Retries on URLError / HTTP 5xx (and 429).
+    HTTP 404 fails immediately (no retry) by default -- a missing
+    file will not appear; pass ``retry_404=True`` to opt into
+    retrying 404s (e.g. when a SPDF file is not yet published).
     """
     if retries < 1:
         raise ValueError("retries must be >= 1")
@@ -266,6 +302,8 @@ def fetch_bytes(url: str, retries: int = 3, timeout: float = 30.0,
             return fetcher(url, timeout)
         except Exception as exc:  # URLError, HTTPError, injected failures
             last = exc
+            if _is_http_404(exc) and not retry_404:
+                raise OmniFetchError(f"HTTP 404 (not retried): {url}") from exc
             if attempt + 1 < retries:
                 time.sleep(backoff * 2 ** attempt)
     raise OmniFetchError(f"fetch failed after {retries} attempts: {url}") from last
