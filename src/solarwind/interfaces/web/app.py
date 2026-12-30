@@ -8,7 +8,8 @@ import json, math, os
 
 from fastapi import FastAPI, Query, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse
-from solarwind.application.scene_builder import (build_scene, fetch_drivers, WINDOW_MINUTES, tle_for_preset)
+from solarwind.application.scene_builder import build_scene, WINDOW_MINUTES, tle_for_preset
+from solarwind.infrastructure.ingest.drivers import fetch_drivers
 from solarwind.infrastructure.viz.plot3d import build_figure_html
 
 app = FastAPI(title="Telemetry Cockpit", version="1.0")
@@ -19,7 +20,7 @@ def health():
 
 @app.get("/api/drivers")
 def drivers():
-    return fetch_drivers()
+    return fetch_drivers().as_dict()
 
 @app.get("/api/scene")
 def scene(n_lines: int = Query(8, ge=1, le=32),

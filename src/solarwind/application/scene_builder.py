@@ -29,7 +29,7 @@ from solarwind.domain.models.fields import dynamic_pressure_npa, subsolar_magnet
 from solarwind.domain.models.external import (
     magnetopause_surface, bow_shock_surface, total_field, ExternalFieldParams,
 )
-from solarwind.infrastructure.ingest.swpc import fetch_latest_valid, RTSW_WIND_URL, RTSW_MAG_URL
+from solarwind.infrastructure.ingest.drivers import fetch_drivers
 
 DEFAULT_DRIVERS = {"n_cm3": 5.0, "v_kms": 400.0, "bx": 0.0, "by": 0.0, "bz": 0.0}
 # Vanguard-1 test TLE (sgp4 test data, epoch 2000-06-27 18:50:19 UTC).
@@ -168,19 +168,6 @@ def slice_xy(p_dyn, bz_nt, n=72):
             "bow_shock": contour(lambda a: bow_shock_radius(a, p_dyn, bz_nt)),
             "earth": {"x": [round(math.cos(a), 4) for a in th], "y": [round(math.sin(a), 4) for a in th]},
             "p_dyn_npa": round(p_dyn, 4), "bz_gsm_nt": round(bz_nt, 4)}
-
-def fetch_drivers():
-    """Live SWPC RTSW drivers; falls back to nominal values on failure."""
-    try:
-        wind = fetch_latest_valid(RTSW_WIND_URL, ["proton_density", "proton_speed"])
-        mag = fetch_latest_valid(RTSW_MAG_URL, ["bx_gsm", "by_gsm", "bz_gsm"])
-        d = {"n_cm3": float(wind["proton_density"]), "v_kms": float(wind["proton_speed"]),
-             "bx": float(mag["bx_gsm"]), "by": float(mag["by_gsm"]), "bz": float(mag["bz_gsm"])}
-        if not all(math.isfinite(v) for v in d.values()):
-            raise ValueError("non-finite SWPC value")
-        return {**d, "live": True, "time_tag": wind.get("time_tag")}
-    except Exception as exc:
-        return {**DEFAULT_DRIVERS, "live": False, "error": str(exc)}
 
 def build_scene(drivers=None, tle=DEFAULT_TLE, **kw):
     if drivers is not None and hasattr(drivers, 'as_dict'):

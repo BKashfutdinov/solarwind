@@ -20,14 +20,14 @@ def test_health(client):
 def test_drivers_swpc_unavailable_fallback(client, monkeypatch):
     # Mock SWPC unavailable at the fetch_latest_valid level: the real
     # fetch_drivers() must fall back to nominal drivers, live=False.
-    monkeypatch.setattr(plot3d, "fetch_latest_valid",
+    monkeypatch.setattr("solarwind.infrastructure.ingest.drivers.fetch_latest_valid",
                         lambda *a, **k: (_ for _ in ()).throw(RuntimeError("SWPC unavailable")))
     resp = client.get("/api/drivers")
     assert resp.status_code == 200
     data = resp.json()
     assert data["live"] is False
     assert data["n_cm3"] == plot3d.DEFAULT_DRIVERS["n_cm3"]
-    assert data["v_kms"] == plot3d.DEFAULT_DRIVERS["v_kms"]
+    assert data["v_kms"] == plot3d.DEFAULT_DRIVERS["v_kms"]  # DEFAULT_DRIVERS still dict in scene_builder
     assert data["bz"] == 0.0
 
 

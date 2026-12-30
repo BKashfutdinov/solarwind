@@ -23,18 +23,20 @@ class Drivers:
     bz: float = 0.0
     live: bool = False
     time_tag: str | None = None
+    error: str | None = None
 
     def as_dict(self) -> dict:
         return {"n_cm3": self.n_cm3, "v_kms": self.v_kms,
                 "bx": self.bx, "by": self.by, "bz": self.bz,
-                "live": self.live, "time_tag": self.time_tag}
+                "live": self.live, "time_tag": self.time_tag,
+                "error": self.error}
 
     @classmethod
     def from_dict(cls, d: dict) -> "Drivers":
         return cls(n_cm3=float(d["n_cm3"]), v_kms=float(d["v_kms"]),
                    bx=float(d.get("bx", 0.0)), by=float(d.get("by", 0.0)),
                    bz=float(d.get("bz", 0.0)), live=bool(d.get("live", False)),
-                   time_tag=d.get("time_tag"))
+                   time_tag=d.get("time_tag"), error=d.get("error"))
 
 
 # Plausible physical ranges (inclusive).  NaN (missing) passes validation.
