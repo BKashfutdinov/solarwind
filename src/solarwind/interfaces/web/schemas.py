@@ -63,6 +63,8 @@ def serialize_scene(scene) -> dict:
         "show_all_orbits": bool(getattr(scene, "show_all_orbits", False)),
         "scale": getattr(scene, "scale", "auto"),
         "schematic": bool(getattr(scene, "schematic", False)),
+        "is_schematic_trajectory": bool(getattr(scene, "is_schematic_trajectory", False)),
+        "libration_point_gsm": ([_r4(v) for v in getattr(scene, "libration_point_gsm", None)] if getattr(scene, "libration_point_gsm", None) else None),
         "suggested_window_minutes": getattr(scene, "suggested_window_minutes", 30),
         "scene_range_re": _r4(getattr(scene, "scene_range_re", 25.0)),
         "moon_marker_gsm": ([_r4(v) for v in scene.moon_marker_gsm] if getattr(scene, "moon_marker_gsm", None) else None),

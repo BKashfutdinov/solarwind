@@ -75,12 +75,24 @@ ORBIT_PRESETS = {
                  "ephemeris_label": "Schematic halo orbit about L1 at 260 R_E (no SGP4/SPICE)",
                  "windows_min": (1440, 4320, 7200), "default_step_min": 120,
                  "scene_range_re": 260.0, "x_range_re": (-260, 40), "yz_range_re": (-40, 40)},
-    "l1_halo": {"id": "l1_halo", "kind": "halo", "label": "L1 Halo (Sun-Earth)",
-                 "ephemeris_label": "Schematic halo orbit about L1 at 260 R_E (no SGP4/SPICE)",
+    "l1_transfer": {"id": "l1_transfer", "kind": "l1_transfer", "label": "L1 Transfer (Sun-Earth)",
+                 "ephemeris_label": "Schematic transfer, perigee 1.066 R_E to L1 ~235 R_E (no SGP4/SPICE)",
                  "windows_min": (1440, 4320, 7200), "default_step_min": 120,
                  "scene_range_re": 260.0, "x_range_re": (-260, 40), "yz_range_re": (-40, 40)},
+    "l1_halo": {"id": "l1_halo", "kind": "l1_halo", "label": "L1 Halo (Sun-Earth)",
+                 "ephemeris_label": "Schematic halo orbit about L1 ~235 R_E (no SGP4/SPICE)",
+                 "windows_min": (1440, 4320, 7200), "default_step_min": 120,
+                 "scene_range_re": 260.0, "x_range_re": (-260, 40), "yz_range_re": (-40, 40)},
+    "l2_halo": {"id": "l2_halo", "kind": "l2_halo", "label": "L2 Halo (Sun-Earth)",
+                 "ephemeris_label": "Schematic halo orbit about L2 ~-235 R_E (no SGP4/SPICE)",
+                 "windows_min": (1440, 4320, 7200), "default_step_min": 120,
+                 "scene_range_re": 260.0, "x_range_re": (-260, 40), "yz_range_re": (-40, 40)},
+    "eml1_halo": {"id": "eml1_halo", "kind": "eml1_halo", "label": "Earth-Moon L1 Halo",
+                 "ephemeris_label": "Schematic halo orbit about Earth-Moon L1 ~51.2 R_E (no SGP4/SPICE)",
+                 "windows_min": (1440, 4320, 7200), "default_step_min": 120,
+                 "scene_range_re": 70.0, "x_range_re": (-25, 75), "yz_range_re": (-25, 25)},
 }
-ORBIT_KINDS = ("tle", "lunar_transfer", "libration_transfer", "halo")
+ORBIT_KINDS = ("tle", "lunar_transfer", "libration_transfer", "halo", "l1_transfer", "l1_halo", "l2_halo", "eml1_halo")
 LUNAR_WINDOW_HOURS = tuple(w // 60 for w in ORBIT_PRESETS["lunar_transfer"]["windows_min"])
 LUNAR_STEP_HOURS = {24: 2, 72: 4, 120: 6}
 EPHEMERIS_LABELS = {k: v["ephemeris_label"] for k, v in ORBIT_PRESETS.items()}
@@ -94,7 +106,7 @@ def orbit_preset(name):
         raise ValueError(f"unknown orbit preset {name!r}; choices: {sorted(ORBIT_PRESETS)}")
     return ORBIT_PRESETS[name]
 def step_for_window(window_min, preset=None):
-    if preset in ("lunar_transfer", "libration_transfer", "halo", "l1_halo") or window_min in (1440, 4320, 7200):
+    if preset in ("lunar_transfer", "libration_transfer", "halo", "l1_transfer", "l1_halo", "l2_halo", "eml1_halo") or window_min in (1440, 4320, 7200):
         return {1440: 120, 4320: 240, 7200: 360}.get(window_min, 120)
     return {30: 2, 120: 5, 360: 15}.get(window_min, 2)
 def orbit_kind_for_preset(name):
@@ -298,18 +310,33 @@ def yz_regime(y, z, p_dyn, bz_nt):
     if rho < bow_shock_radius(math.pi / 2, p_dyn, bz_nt): return "magnetotail_or_sheath"
     return "solar_wind"
 
-LONG_KINDS = ("lunar_transfer", "libration_transfer", "halo")
+LONG_KINDS = ("lunar_transfer", "libration_transfer", "halo", "l1_transfer", "l1_halo", "l2_halo", "eml1_halo")
 def _long_orbit_track(kind, now, window_hours, step_hours, drivers, r_mp):
+    from solarwind.application.sim.libration import generate_libration_transfer, generate_halo_orbit, libration_point_gsm
     from solarwind.application.sim.l1_halo import propagate_halo, propagate_libration_transfer, L1_RE
     start = now - timedelta(hours=window_hours)
-    if kind == "halo":
-        pts = propagate_halo(start, end=now+timedelta(hours=window_hours), step=timedelta(hours=step_hours), r_mp_re=r_mp)
-        marker = (L1_RE, 0.0, 0.0)
-    elif kind == "libration_transfer":
-        pts = propagate_libration_transfer(start, end=now+timedelta(hours=window_hours), step=timedelta(hours=step_hours), r_mp_re=r_mp)
-        marker = (L1_RE, 0.0, 0.0)
-    else:
+    if kind == "lunar_transfer":
         return lunar_orbit_track(now=now, window_hours=window_hours, step_hours=step_hours, drivers=drivers)
+    if kind in ("libration_transfer", "l1_transfer"):
+        if kind == "l1_transfer":
+            pts = generate_libration_transfer(start, end=now+timedelta(hours=window_hours), step=timedelta(hours=step_hours), point="L1", duration_days=4.0, r_mp_re=r_mp)
+            marker = libration_point_gsm(system="sun_earth", point="L1")
+        else:
+            pts = propagate_libration_transfer(start, end=now+timedelta(hours=window_hours), step=timedelta(hours=step_hours), r_mp_re=r_mp)
+            marker = (L1_RE, 0.0, 0.0)
+    elif kind in ("halo", "l1_halo", "l2_halo", "eml1_halo"):
+        if kind == "halo":
+            pts = propagate_halo(start, end=now+timedelta(hours=window_hours), step=timedelta(hours=step_hours), r_mp_re=r_mp)
+            marker = (L1_RE, 0.0, 0.0)
+        elif kind == "l1_halo":
+            pts = generate_halo_orbit(start, end=now+timedelta(hours=window_hours), step=timedelta(hours=step_hours), system="sun_earth", point="L1", r_mp_re=r_mp)
+            marker = libration_point_gsm(system="sun_earth", point="L1")
+        elif kind == "l2_halo":
+            pts = generate_halo_orbit(start, end=now+timedelta(hours=window_hours), step=timedelta(hours=step_hours), system="sun_earth", point="L2", r_mp_re=r_mp)
+            marker = libration_point_gsm(system="sun_earth", point="L2")
+        else:  # eml1_halo
+            pts = generate_halo_orbit(start, end=now+timedelta(hours=window_hours), step=timedelta(hours=step_hours), system="earth_moon", point="L1", r_mp_re=r_mp)
+            marker = libration_point_gsm(system="earth_moon", point="L1")
     out=[]
     for pt in pts:
         x,y,z=pt.gsm_re; r=math.sqrt(x*x+y*y+z*z)
@@ -374,10 +401,14 @@ def build_scene(drivers=None, tle=DEFAULT_TLE, drivers_provider=None, **kw):
     p_dyn = dynamic_pressure_npa(drivers.n_cm3, drivers.v_kms)
     r_mp = subsolar_magnetopause_re(p_dyn, drivers.bz)
     grids = surface_grids(p_dyn, drivers.bz)
-    moon_marker = None; orbit = None
+    moon_marker = None; libration_marker = None; orbit = None
     if orbit_kind in LONG_KINDS:
-        orbit, moon_marker = _long_orbit_track(orbit_kind, now, window_hours,
+        orbit, _marker = _long_orbit_track(orbit_kind, now, window_hours,
             step_min // 60 if step_min else step_for_lunar_window(window_hours), drivers, r_mp)
+        if orbit_kind == "lunar_transfer":
+            moon_marker = _marker
+        else:
+            libration_marker = _marker
     n_lines = kw.get("n_lines", 8)
     field_lines_list, field_line_meta_list = _field_lines_and_meta(drivers.as_dict(), n_lines=n_lines, p_dyn=p_dyn)
     return Scene(
@@ -399,7 +430,9 @@ def build_scene(drivers=None, tle=DEFAULT_TLE, drivers_provider=None, **kw):
         reference_orbits=reference_orbits(now=now, r_mp=r_mp, drivers=drivers),
         show_all_orbits=bool(kw.get("show_all_orbits", False)),
         scale=kw.get("scale", "auto"),
-        schematic=orbit_kind in ("libration_transfer", "halo", "lunar_transfer"),
+        schematic=orbit_kind in ("libration_transfer", "halo", "lunar_transfer", "l1_transfer", "l1_halo", "l2_halo", "eml1_halo"),
+        libration_point_gsm=(libration_marker if orbit_kind in ("libration_transfer", "halo", "l1_transfer", "l1_halo", "l2_halo", "eml1_halo") else None),
+        is_schematic_trajectory=orbit_kind in ("libration_transfer", "halo", "l1_transfer", "l1_halo", "l2_halo", "eml1_halo"),
         orbit=tuple(orbit if orbit_kind in LONG_KINDS else orbit_track(tle=tle, now=now, window_min=window_min,
                              step_min=kw.get("step_min", step_for_window(window_min, orbit_name)),
                              drivers=drivers)),
