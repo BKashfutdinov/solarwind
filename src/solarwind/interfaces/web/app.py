@@ -90,6 +90,11 @@ def _cockpit_html(scene):
     scene_json = json.dumps(scene)
     now_p = orb[now_idx] if orb else {}
     initial_time = _fmt_timestamp_utc(now_p.get("time", scene.get("timestamp_utc", "")))
+    def _disp(v, fmt):
+        try: return fmt % float(v)
+        except Exception: return str(v)
+    pdisp = _disp(scene.get("p_dyn_npa"), "%.2f"); rmdisp = _disp(scene.get("r_mp_re"), "%.1f")
+    bzdisp = _disp(scene.get("bz_gsm_nt"), "%+.1f"); dtdisp = _disp(scene.get("dst_nt", 0), "%.1f")
     return f"""<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>Telemetry Cockpit</title>
 <style>
@@ -97,7 +102,7 @@ html,body{{height:100vh;margin:0;overflow:hidden}}
 body{{background:#05070d;color:#d8e6f5;font-family:monospace}}
 header{{display:flex;gap:12px;align-items:center;padding:5px 12px;border-bottom:1px solid #223;background:#0a1220;font-size:13px}}
 .badge{{padding:3px 8px;border-radius:4px;font-weight:bold}} .live{{background:#1d7a3a}} .fallback{{background:#8a5a00}}
-.metric b{{color:#8fd7ff}}
+.metric{{white-space:nowrap}} .metric b{{color:#8fd7ff}}
 button{{background:#16263a;color:#d8e6f5;border:1px solid #335;padding:4px 8px;cursor:pointer;font-size:12px}}
 main{{display:flex;gap:10px;padding:8px 10px;height:64vh}}
 #panel{{display:flex;flex-direction:column;gap:4px}}
@@ -113,10 +118,10 @@ footer{{padding:4px 12px;color:#9ab;font-size:12px}}
 </style></head><body>
 <header>
 <span class="badge {badge_cls}" id="badge">{badge}</span>
-<span class="metric">P_dyn <b id="m-pdyn">{scene.get('p_dyn_npa')}</b> nPa</span>
-<span class="metric">R_mp <b id="m-rmp">{scene.get('r_mp_re')}</b> R_E</span>
-<span class="metric">Bz <b id="m-bz">{scene.get('bz_gsm_nt')}</b> nT</span>
-<span class="metric">Dst <b id="m-dst">{scene.get('dst_nt', 0)}</b> nT</span>
+<span class="metric" title="P_dyn exact: {scene.get('p_dyn_npa')} nPa">P_dyn <b id="m-pdyn">{pdisp}</b> nPa</span>
+<span class="metric" title="R_mp exact: {scene.get('r_mp_re')} R_E">R_mp <b id="m-rmp">{rmdisp}</b> R_E</span>
+<span class="metric" title="Bz exact: {scene.get('bz_gsm_nt')} nT">Bz <b id="m-bz">{bzdisp}</b> nT</span>
+<span class="metric" title="Dst exact: {scene.get('dst_nt', 0)} nT">Dst <b id="m-dst">{dtdisp}</b> nT</span>
 <span id="m-time">{_fmt_timestamp_utc(scene.get("timestamp_utc", ""))}</span>
 <span id="caption" title="Drivers measured at L1 (NOAA SWPC RTSW); boundaries and regimes computed in GSM relative to Earth centre using current R_mp.">L1 measurement point -&gt; GSM calculation</span>
 <button id="btn-tle">TLE</button><button id="btn-window">Window</button><button id="btn-refresh">Refresh</button>
@@ -235,8 +240,9 @@ async function refetch(params){{const r=await fetch('/api/scene?'+params); const
  scene=d; orb=d.orbit||[]; idx=0;
  document.getElementById('scene-data').textContent=JSON.stringify(d);
  document.getElementById('badge').textContent=d.live?'LIVE':'FALLBACK';
- document.getElementById('m-pdyn').textContent=d.p_dyn_npa; document.getElementById('m-rmp').textContent=d.r_mp_re;
- document.getElementById('m-bz').textContent=d.bz_gsm_nt; document.getElementById('m-dst').textContent=d.dst_nt;
+ document.getElementById('m-pdyn').textContent=Number(d.p_dyn_npa).toFixed(2); document.getElementById('m-rmp').textContent=Number(d.r_mp_re).toFixed(1);
+ document.getElementById('m-bz').textContent=(Number(d.bz_gsm_nt)>=0?'+':'')+Number(d.bz_gsm_nt).toFixed(1); document.getElementById('m-dst').textContent=Number(d.dst_nt||0).toFixed(1);
+ document.querySelectorAll('.metric').forEach(el=>el.removeAttribute('title'));
  document.getElementById('m-time').textContent=fmtTime(d.timestamp_utc);
  const scrub=document.getElementById('scrub'); scrub.max=Math.max(orb.length-1,0); scrub.value=0;
  if(timer){{clearInterval(timer); timer=null;}}

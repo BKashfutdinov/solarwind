@@ -119,3 +119,15 @@ def test_slice_zones_and_axis_labels(client, monkeypatch):
     assert 'id="slice-note"' in r.text and "magnetosheath" in r.text and "schematic" in r.text.lower()
     assert "rgba(79,195,247" in r.text and "rgba(47,214,126" in r.text  # light zone fills
     assert r.text.count('>+X Sun</text>') >= 2 and ('>+Z North</text>' in r.text or '+Z North (X=0' in r.text)
+
+def test_header_telemetry_rounding_nowrap(client, monkeypatch):
+    monkeypatch.setattr(web, "build_scene", lambda *a, **k: {
+        "timestamp_utc": "2026-01-01T00:00:00+00:00", "live": True, "r_mp_re": 10.62,
+        "p_dyn_npa": 1.6284, "bz_gsm_nt": 1.12, "dst_nt": 0.0, "tle_preset": "vanguard",
+        "window_min": 30, "drivers": {}, "field_lines": [], "field_line_meta": [],
+        "orbit": [{"time": "2026-01-01T00:00:00+00:00", "gsm_re": [1, 0, 0], "mlt": 12.0, "regime": "magnetosphere", "velocity_gsm_kms": [1, 0, 0]}],
+        "slice_xz": {"magnetopause": {"x": [10], "z": [0]}, "bow_shock": {"x": [13], "z": [0]}, "earth": {"x": [1], "z": [0]}}})
+    r = client.get("/")
+    assert 'white-space:nowrap' in r.text
+    assert '<b id="m-pdyn">1.63</b>' in r.text and '<b id="m-rmp">10.6</b>' in r.text and '<b id="m-bz">+1.1</b>' in r.text
+    assert 'P_dyn exact: 1.6284' in r.text and 'R_mp exact: 10.62' in r.text and 'Bz exact: 1.12' in r.text
