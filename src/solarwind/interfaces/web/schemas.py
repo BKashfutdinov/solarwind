@@ -35,11 +35,12 @@ def serialize_scene(scene) -> dict:
     # surfaces are numpy arrays (x,y,z)
     def _surf(a): return [_np_round(a, 4).tolist() for a in a]
     def _contour(c, axis):
+        if axis == "yz": return {"y": [_r4(v) for v in c.x], "z": [_r4(v) for v in c.second]}
         return {"x": [_r4(v) for v in c.x], axis: [_r4(v) for v in c.second]}
     def _slice(s):
-        return {"magnetopause": _contour(s.magnetopause, "z" if s is scene.slice_xz else "y"),
-                "bow_shock": _contour(s.bow_shock, "z" if s is scene.slice_xz else "y"),
-                "earth": _contour(s.earth, "z" if s is scene.slice_xz else "y"),
+        return {"magnetopause": _contour(s.magnetopause, "yz" if s is scene.slice_yz else ("z" if s is scene.slice_xz else "y")),
+                "bow_shock": _contour(s.bow_shock, "yz" if s is scene.slice_yz else ("z" if s is scene.slice_xz else "y")),
+                "earth": _contour(s.earth, "yz" if s is scene.slice_yz else ("z" if s is scene.slice_xz else "y")),
                 "p_dyn_npa": _r4(s.p_dyn_npa), "bz_gsm_nt": _r4(s.bz_gsm_nt)}
     return {
         "timestamp_utc": scene.timestamp_utc.isoformat(), "live": bool(scene.live),
@@ -50,7 +51,7 @@ def serialize_scene(scene) -> dict:
         "bow_shock": _surf(scene.bow_shock),
         "field_lines": [[[_r4(v) for v in p] for p in line] for line in scene.field_lines],
         "field_line_meta": [{"bz_nt": _r4(m.bz_nt), "open": bool(m.open), "color": m.color, "dash": m.dash} for m in scene.field_line_meta],
-        "slice_xz": _slice(scene.slice_xz), "slice_xy": _slice(scene.slice_xy),
+        "slice_xz": _slice(scene.slice_xz), "slice_xy": _slice(scene.slice_xy), "slice_yz": _slice(scene.slice_yz),
         "window_min": scene.window_min, "step_min": scene.step_min,
         "tle_preset": scene.tle_preset,
         "orbit": [{"time": p.time.isoformat(), "gsm_re": [_r4(v) for v in p.gsm_re],

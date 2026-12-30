@@ -20,7 +20,7 @@ from solarwind.domain.models.external import (
     is_inside_magnetopause, is_inside_bow_shock, total_field,
 )
 
-PLANES = ("xz", "xy")
+PLANES = ("xz", "xy", "yz")
 # Van Allen belts (schematic radii, R_E) — rings centred on Earth.
 BELT_RADII = (1.5, 2.5, 3.5, 4.5)
 PLASMA_SHEET_X0 = -8.0   # tailward onset (matches tail-sheet switch)
@@ -60,8 +60,11 @@ def contour(plane, p_dyn, bz_nt, n=72, kind="magnetopause"):
         fn = lambda a: shue_magnetopause_radius(a, p_dyn, bz_nt)
     else:
         fn = lambda a: bow_shock_radius(a, p_dyn, bz_nt)
-    axis = "z" if plane == "xz" else "y"
     th = [2.0 * math.pi * i / n for i in range(n)]
+    if plane == "yz":
+        # X=0 terminator: circle of radius fn(pi/2) in (y, z)
+        return {"y": [round(fn(math.pi/2) * math.cos(a), 4) for a in th], "z": [round(fn(math.pi/2) * math.sin(a), 4) for a in th]}
+    axis = "z" if plane == "xz" else "y"
     return {"x": [round(fn(a) * math.cos(a), 4) for a in th],
             axis: [round(fn(a) * math.sin(a), 4) for a in th]}
 
@@ -135,7 +138,9 @@ def regime_at(x, transverse, plane, p_dyn, bz_nt):
     """Regime of a point in ``plane`` (transverse = z for xz, y for xy)."""
     _validate_plane(plane)
     _validate_drivers(p_dyn, bz_nt)
-    if plane == "xz":
+    if plane == "yz":
+        pos = (0.0, x, transverse)  # x here is y; transverse is z
+    elif plane == "xz":
         pos = (x, 0.0, transverse)
     else:
         pos = (x, transverse, 0.0)

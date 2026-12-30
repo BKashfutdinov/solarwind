@@ -179,6 +179,7 @@ class Scene:
     field_line_meta: tuple  # FieldLineMeta
     slice_xz: Slice
     slice_xy: Slice
+    slice_yz: Slice
     window_min: int
     step_min: int
     tle_preset: str

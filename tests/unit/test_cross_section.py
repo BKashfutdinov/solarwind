@@ -5,7 +5,7 @@ from solarwind.infrastructure.viz.cross_section import (
 from solarwind.domain.models.fields import subsolar_magnetopause_re
 from solarwind.domain.models.external import bow_shock_subsolar_re
 
-@pytest.mark.parametrize("plane", PLANES)
+@pytest.mark.parametrize("plane", ["xz", "xy"])
 def test_contours_subsolar_and_bow_shock_outside(plane):
     mp = contour(plane, 2.0, 0.0, kind="magnetopause")
     bs = contour(plane, 2.0, 0.0, kind="bow_shock")
@@ -19,10 +19,18 @@ def test_contours_subsolar_and_bow_shock_outside(plane):
     earth = contour(plane, 2.0, 0.0, kind="earth")
     assert max(math.hypot(x, y) for x, y in zip(earth["x"], earth[axis])) == pytest.approx(1.0, abs=1e-3)
 
+def test_yz_terminator_circle():
+    mp = contour("yz", 2.0, 0.0, kind="magnetopause")
+    assert set(mp) == {"y", "z"} and len(mp["y"]) == len(mp["z"]) == 72
+    # rho = sqrt(y^2+z^2) constant = Shue radius at theta=pi/2
+    assert all(math.hypot(y, z) == pytest.approx(math.hypot(mp["y"][0], mp["z"][0]), abs=1e-3) for y, z in zip(mp["y"], mp["z"]))
+    bs = contour("yz", 2.0, 0.0, kind="bow_shock")
+    assert all(math.hypot(y, z) > math.hypot(mp["y"][0], mp["z"][0]) for y, z in zip(bs["y"], bs["z"]))
+
 def test_invalid_plane_and_pressure():
-    with pytest.raises(ValueError): contour("yz", 2.0, 0.0)
+    with pytest.raises(ValueError): contour("qq", 2.0, 0.0)
     with pytest.raises(ValueError): contour("xz", 0.0, 0.0)
-    with pytest.raises(ValueError): build_cross_section("yz")
+    with pytest.raises(ValueError): build_cross_section("qq")
 
 @pytest.mark.parametrize("plane", PLANES)
 def test_belts_plasma_sheet_cusps_arrows(plane):

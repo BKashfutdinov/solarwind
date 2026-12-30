@@ -196,6 +196,36 @@ def slice_xy(p_dyn, bz_nt, n=72):
     """Thin wrapper: ``slice_plane("xy", ...)``."""
     return slice_plane("xy", p_dyn, bz_nt, n=n)
 
+def slice_yz(p_dyn, bz_nt, n=72):
+    """Y-Z terminator plane (X=0): contours in rho = sqrt(Y^2+Z^2).
+
+    The Shue surface at theta=pi/2 (X=0) has radius
+    R(pi/2) = R_sub*(1+A); plotted as a circle of that radius in
+    (y, z) — i.e. Contour(x=y, second=z). The terminator is the
+    X=0 great circle, so a point is inside the magnetosphere when
+    rho < R(pi/2) and inside the tail/sheath when rho < 1.35*R(pi/2)
+    (bow-shock flare), else solar wind.
+    """
+    from solarwind.domain.models.external import shue_magnetopause_radius, bow_shock_radius
+    mp_r = shue_magnetopause_radius(math.pi / 2, p_dyn, bz_nt)
+    bs_r = bow_shock_radius(math.pi / 2, p_dyn, bz_nt)
+    th = [2*math.pi*i/n for i in range(n)]
+    return Slice(magnetopause=Contour(x=tuple(mp_r*math.cos(a) for a in th),
+                                     second=tuple(mp_r*math.sin(a) for a in th)),
+                 bow_shock=Contour(x=tuple(bs_r*math.cos(a) for a in th),
+                                   second=tuple(bs_r*math.sin(a) for a in th)),
+                 earth=Contour(x=tuple(math.cos(a) for a in th), second=tuple(math.sin(a) for a in th)),
+                 p_dyn_npa=p_dyn, bz_gsm_nt=bz_nt)
+
+def yz_regime(y, z, p_dyn, bz_nt):
+    """Regime of a Y-Z (X=0) point from rho = sqrt(Y^2+Z^2) vs current R_mp."""
+    rho = math.hypot(y, z)
+    if rho < 1.0: return "inside_earth"
+    from solarwind.domain.models.external import shue_magnetopause_radius, bow_shock_radius
+    if rho < shue_magnetopause_radius(math.pi / 2, p_dyn, bz_nt): return "magnetosphere"
+    if rho < bow_shock_radius(math.pi / 2, p_dyn, bz_nt): return "magnetotail_or_sheath"
+    return "solar_wind"
+
 def build_scene(drivers=None, tle=DEFAULT_TLE, drivers_provider=None, **kw):
     if drivers is None:
         if drivers_provider is None:
@@ -230,7 +260,7 @@ def build_scene(drivers=None, tle=DEFAULT_TLE, drivers_provider=None, **kw):
         p_dyn_npa=p_dyn, r_mp_re=r_mp,
         earth=earth_grid(), magnetopause=grids["magnetopause"], bow_shock=grids["bow_shock"],
         field_lines=tuple(field_lines_list), field_line_meta=tuple(field_line_meta_list),
-        slice_xz=slice_plane("xz", p_dyn, drivers.bz), slice_xy=slice_plane("xy", p_dyn, drivers.bz),
+        slice_xz=slice_plane("xz", p_dyn, drivers.bz), slice_xy=slice_plane("xy", p_dyn, drivers.bz), slice_yz=slice_yz(p_dyn, drivers.bz),
         window_min=window_min, step_min=kw.get("step_min", step_for_window(window_min)),
         tle_preset=kw.get("tle_preset", "vanguard"),
         orbit=tuple(orbit_track(tle=tle, now=now, window_min=window_min,
