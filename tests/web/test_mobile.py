@@ -42,3 +42,18 @@ def test_svg_slice_proportions_and_axis_labels(client, monkeypatch):
     assert "X-Z plane: +X Sun (Sun direction), +Z North" in r.text
     assert "X&minus;Y Dusk" not in r.text and "(X-Y Dusk)" not in r.text
     assert "X-Y plane: +X Sun, +Y Dusk" in r.text
+
+def test_footer_safe_area_and_no_duplicate_rm_p(client, monkeypatch):
+    monkeypatch.setattr(web, "build_scene", lambda *a, **k: {
+        "timestamp_utc": "2026-01-01T00:00:00+00:00", "live": True, "r_mp_re": 10.0,
+        "p_dyn_npa": 1.0, "bz_gsm_nt": 0.0, "dst_nt": 0.0, "tle_preset": "vanguard",
+        "window_min": 30, "drivers": {}, "field_lines": [], "field_line_meta": [],
+        "orbit": [{"time": "2026-01-01T00:00:00+00:00", "gsm_re": [1, 0, 0], "mlt": 12.0, "regime": "magnetosphere", "velocity_gsm_kms": [1, 0, 0]}],
+        "slice_xz": {"magnetopause": {"x": [10], "z": [0]}, "bow_shock": {"x": [13], "z": [0]}, "earth": {"x": [1], "z": [0]}}})
+    r = client.get("/")
+    assert "env(safe-area-inset-bottom" in r.text
+    assert 'padding:4px 12px calc(4px + env(safe-area-inset-bottom, 0px))' in r.text
+    footer = r.text.split("<footer>")[1].split("</footer>")[0]
+    assert "current R_mp" not in footer and "R_mp = 10.0" not in footer
+    # header still has R_mp metric
+    assert '<b id="m-rmp">10.0</b>' in r.text

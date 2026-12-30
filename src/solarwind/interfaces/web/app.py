@@ -129,7 +129,7 @@ main{{display:flex;gap:10px;padding:8px 10px;height:64vh}}
 #slice2d{{width:100%;height:34vh;background:#05070d;border:1px solid #223}}
 #timeline{{display:flex;gap:10px;align-items:center;padding:6px 12px;border-top:1px solid #223;font-size:13px}}
 #timeline input[type=range]{{flex:1}}
-footer{{padding:4px 12px;color:#9ab;font-size:12px}}
+footer{{padding:4px 12px calc(4px + env(safe-area-inset-bottom, 0px));color:#9ab;font-size:12px}}
 @media (max-width: 900px) {{
   html,body{{height:auto;overflow:auto}}
   header{{flex-wrap:wrap}}
@@ -223,7 +223,7 @@ footer{{padding:4px 12px;color:#9ab;font-size:12px}}
 <input type="range" id="scrub" min="0" max="{max(len(orb)-1, 0)}" value="{now_idx}" step="1">
 <span id="current-time-regime">{initial_time} &middot; {now_p.get('regime', '')}</span>
 </div>
-<footer>Empirical model (IGRF n&lt;=4, Shue/Fairfield), not MHD. GSM: +X Sun, +Y Dusk, +Z North. Drivers from L1 (NOAA SWPC RTSW); boundaries/regimes computed in GSM relative to Earth centre with current R_mp = {scene.get("r_mp_re")} R_E.</footer>
+<footer>Empirical model (IGRF n&lt;=4, Shue/Fairfield), not MHD. GSM: +X Sun, +Y Dusk, +Z North. Drivers from L1 (NOAA SWPC RTSW); boundaries/regimes computed in GSM relative to Earth centre.</footer>
 <script type="application/json" id="scene-data">{scene_json}</script>
 <script>
 const scene=JSON.parse(document.getElementById('scene-data').textContent);
