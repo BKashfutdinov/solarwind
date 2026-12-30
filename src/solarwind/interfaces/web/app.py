@@ -211,7 +211,7 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
   #timeline{{flex-wrap:wrap}}
 }}
 </style></head><body>
-<header title="L1 measurement point - GSM calculation">
+<header title="L1 measurement point -> GSM calculation>
 <div class="header-row-1"><span class="badge {badge_cls_esc}" id="badge">{badge_esc}</span>
 <span id="m-time" style="display:block" title="Drivers measured at L1 (NOAA SWPC RTSW); boundaries and regimes computed in GSM relative to Earth centre using current R_mp.">{time_esc}</span>
 <button id="btn-refresh">Refresh</button></div>
@@ -279,7 +279,7 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 </g>
 <line id="vel2d" x1="450" y1="180" x2="450" y2="180" stroke="#ff5a5a" stroke-width="2"/>
 <circle id="sat2d" cx="450" cy="180" r="5" fill="#ff5a5a"/>
-</svg><div id="slice-note">Zones: magnetosphere (green, inside orange magnetopause); magnetosheath (orange to green dashed bow shock); tail band (red); belts (yellow dashed). +X Sun, +Y Dusk, +Z North.</div>
+</svg><div id="slice-note">Zones (schematic): magnetosphere (green, inside orange magnetopause); magnetosheath (orange to green dashed bow shock); tail band (red); belts (yellow dashed). X-Z plane: +X Sun (Sun direction), +Z North; X-Y plane: +X Sun, +Y Dusk; Y-Z plane: +Y Dusk, +Z North.</div>
 </div>
 <div id="scale-bar" style="margin:4px 0;font-size:12px;color:#8fd7ff" title="Scale bar: 10 R_E in GSM (Earth-centre origin)"><span style="display:inline-block;width:{10*scale2d:.0f}px;border-bottom:2px solid #8fd7ff;border-left:1px solid #8fd7ff;border-right:1px solid #8fd7ff"></span> 10 R_E
 </aside>
