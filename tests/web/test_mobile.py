@@ -19,7 +19,7 @@ def test_mobile_layout_and_collapsible_layers(client, monkeypatch):
     assert r.status_code == 200
     assert "@media (max-width: 900px)" in r.text
     assert "main{{flex-direction:column" in r.text or "main{flex-direction:column" in r.text
-    assert "#scene-wrap" in r.text and "height:55vh" in r.text and "min-height:360px" in r.text
+    assert "#scene-wrap" in r.text and "height:52dvh" in r.text and "min-height:320px" in r.text and "max-height:460px" in r.text
     assert '<details' in r.text and '<summary>Layers</summary>' in r.text
     # collapsed by default: no open attribute on the details element
     assert '<details id="layers-details" open' not in r.text and '<details open' not in r.text
@@ -52,7 +52,7 @@ def test_footer_safe_area_and_no_duplicate_rm_p(client, monkeypatch):
         "slice_xz": {"magnetopause": {"x": [10], "z": [0]}, "bow_shock": {"x": [13], "z": [0]}, "earth": {"x": [1], "z": [0]}}})
     r = client.get("/")
     assert "env(safe-area-inset-bottom" in r.text
-    assert 'padding:4px 12px calc(4px + env(safe-area-inset-bottom, 0px))' in r.text
+    assert 'padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px))' in r.text
     footer = r.text.split("<footer>")[1].split("</footer>")[0]
     assert "current R_mp" not in footer and "R_mp = 10.0" not in footer
     # header still has R_mp metric

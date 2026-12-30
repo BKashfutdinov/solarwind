@@ -166,17 +166,22 @@ def _cockpit_html(scene):
     ephemeris_label = html.escape(str(scene.get("ephemeris_label") or scene.get("tle_preset") or "TLE"))
     tle_disabled = " disabled" if scene.get("orbit_kind") == "lunar_transfer" else ""
     tle_hint = '<span id="tle-hint">SGP4 not used for TLI</span>' if scene.get("orbit_kind") == "lunar_transfer" else ""
+    def _esc(v):
+        return html.escape(str(v))
     def _disp(v, fmt):
         try: return fmt % float(v)
         except Exception: return str(v)
     pdisp = _disp(scene.get("p_dyn_npa"), "%.2f"); rmdisp = _disp(scene.get("r_mp_re"), "%.1f")
     bzdisp = _disp(scene.get("bz_gsm_nt"), "%+.1f"); dtdisp = _disp(scene.get("dst_nt", 0), "%.1f")
+    badge_esc = html.escape(badge); badge_cls_esc = html.escape(badge_cls); pdisp_esc = html.escape(pdisp); rmdisp_esc = html.escape(rmdisp); bzdisp_esc = html.escape(bzdisp); dtdisp_esc = html.escape(dtdisp)
+    pdyn_esc = html.escape(str(scene.get("p_dyn_npa"))); rmp_esc = html.escape(str(scene.get("r_mp_re"))); bz_esc = html.escape(str(scene.get("bz_gsm_nt"))); dst_esc = html.escape(str(scene.get("dst_nt", 0))); time_esc = html.escape(_fmt_timestamp_utc(scene.get("timestamp_utc", ""))); initial_time_esc = html.escape(initial_time); regime_esc = html.escape(str(now_p.get("regime", "")))
     return f"""<!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>Telemetry Cockpit</title>
+<html><head><meta charset="utf-8"><meta name='viewport' content='width=device-width, initial-scale=1, viewport-fit=cover'><title>Telemetry Cockpit</title>
 <style>
-html,body{{height:100vh;margin:0;overflow:hidden}}
+html,body{{height:100vh;margin:0;overflow:hidden;overflow-x:hidden}}
 body{{background:#05070d;color:#d8e6f5;font-family:monospace}}
 header{{display:flex;gap:12px;align-items:center;padding:5px 12px;border-bottom:1px solid #223;background:#0a1220;font-size:13px}}
+.header-row-1,.header-row-2,.header-row-3{{display:flex;gap:12px;align-items:center}}
 .badge{{padding:3px 8px;border-radius:4px;font-weight:bold}} .live{{background:#1d7a3a}} .fallback{{background:#8a5a00}}
 .metric{{white-space:nowrap}} .metric b{{color:#8fd7ff}}
 button{{background:#16263a;color:#d8e6f5;border:1px solid #335;padding:4px 8px;cursor:pointer;font-size:12px}}
@@ -185,31 +190,33 @@ main{{display:flex;gap:10px;padding:8px 10px;height:64vh}}
 #panel{{display:flex;flex-direction:column;gap:4px}}
 #scene-wrap{{flex:0 0 58%;min-height:0}}
 #panel{{flex:0 0 42%;border:1px solid #223;background:#0a1220;padding:8px;overflow:auto}}
-#panel h3{{margin:5px 0}} label{{display:block;margin:3px 0;font-size:13px}}
-#slice-wrap{{border-top:1px solid #223;padding:4px 0}}
+#panel h3{{margin:5px 0}} label{{display:block;margin:3px 0;font-size:13px}} #regime,#mlt,#alt,#tle-hint{{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}} #regime,#mlt,#alt{{white-space:nowrap}} #alt{{white-space:nowrap}}
+#slice-wrap{{border-top:1px solid #223;padding:4px 0}} #slice-note{{font-size:12px;line-height:1.4;max-width:100%;overflow-wrap:break-word;white-space:normal}}
 #slice-wrap .slice-head{{display:flex;gap:8px;align-items:center;font-size:13px;margin:4px 0}}
 #slice2d{{width:100%;height:34vh;background:#05070d;border:1px solid #223}}
-#timeline{{display:flex;gap:10px;align-items:center;padding:6px 12px;border-top:1px solid #223;font-size:13px}}
+#timeline{{display:flex;gap:10px;align-items:center;padding:6px 12px;border-top:1px solid #223;font-size:13px;flex-wrap:wrap;position:static}} #current-time-regime{{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;font-size:12px}} body{{padding-bottom:calc(12px + env(safe-area-inset-bottom, 0px))}}
 #timeline input[type=range]{{flex:1}}
-footer{{padding:4px 12px calc(4px + env(safe-area-inset-bottom, 0px));color:#9ab;font-size:12px}}
+footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9ab;font-size:12px}}
 @media (max-width: 900px) {{
-  html,body{{height:auto;overflow:auto}}
-  header{{flex-wrap:wrap}}
-  main{{flex-direction:column;height:auto}}
-  #scene-wrap{{flex:none;height:55vh;min-height:360px}}
-  #panel{{flex:none;width:100%;max-height:none}}
+  html,body{{height:auto;overflow:auto;overflow-x:hidden}}
+  header{{flex-wrap:wrap;flex-direction:column;align-items:stretch;gap:6px}}
+  .header-row-1{{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}}
+  .header-row-2{{display:flex;flex-wrap:nowrap;gap:8px;overflow-x:auto;overflow-y:hidden;white-space:nowrap}}
+  .header-row-3{{display:flex;flex-wrap:wrap;gap:8px;align-items:center}}
+  main{{flex-direction:column;height:auto;padding:8px}}
+  #scene-wrap{{flex:none;height:52dvh;min-height:320px;max-height:460px;width:100%}}
+  #panel{{flex:none;width:100%;max-height:none;overflow:visible}}
   #panel label{{display:inline-block;margin:3px 8px 3px 0}}
-  #slice2d{{height:55vh;min-height:360px}}
+  #slice2d{{height:auto;min-height:320px;max-height:460px}}
+  #timeline{{flex-wrap:wrap}}
 }}
 </style></head><body>
-<header title="L1 measurement point -> GSM calculation: Drivers measured at L1 (NOAA SWPC RTSW); boundaries and regimes computed in GSM relative to Earth centre using current R_mp.">
-<span class="badge {badge_cls}" id="badge">{badge}</span>
-<span class="metric" title="P_dyn exact: {scene.get('p_dyn_npa')} nPa">P_dyn <b id="m-pdyn">{pdisp}</b> nPa</span>
-<span class="metric" title="R_mp exact: {scene.get('r_mp_re')} R_E">R_mp <b id="m-rmp">{rmdisp}</b> R_E</span>
-<span class="metric" title="Bz exact: {scene.get('bz_gsm_nt')} nT">Bz <b id="m-bz">{bzdisp}</b> nT</span>
-<span class="metric" title="Dst exact: {scene.get('dst_nt', 0)} nT">Dst <b id="m-dst">{dtdisp}</b> nT</span>
-<span id="m-time" style="display:block" title="Drivers measured at L1 (NOAA SWPC RTSW); boundaries and regimes computed in GSM relative to Earth centre using current R_mp.">{_fmt_timestamp_utc(scene.get("timestamp_utc", ""))}</span>
-<label style="white-space:nowrap">Orbit <select id="orbit-selector" aria-label="Orbit selector">
+<header title="L1 measurement point -> GSM calculation>
+<div class="header-row-1"><span class="badge {badge_cls_esc}" id="badge">{badge_esc}</span>
+<span id="m-time" style="display:block" title="Drivers measured at L1 (NOAA SWPC RTSW); boundaries and regimes computed in GSM relative to Earth centre using current R_mp.">{time_esc}</span>
+<button id="btn-refresh">Refresh</button></div>
+<div class="header-row-2" aria-label="Metrics"><span class="metric" title="P_dyn exact: {pdyn_esc} nPa">P_dyn <b id="m-pdyn">{pdisp_esc}</b> nPa</span><span class="metric" title="R_mp exact: {rmp_esc} R_E">R_mp <b id="m-rmp">{rmdisp_esc}</b> R_E</span><span class="metric" title="Bz exact: {bz_esc} nT">Bz <b id="m-bz">{bzdisp_esc}</b> nT</span><span class="metric" title="Dst exact: {dst_esc} nT">Dst <b id="m-dst">{dtdisp_esc}</b> nT</span></div>
+<div class="header-row-3"><label style="white-space:nowrap">Orbit <select id="orbit-selector" aria-label="Orbit selector">
 <option value="vanguard"{{" selected" if scene.get("tle_preset")=="vanguard" else ""}}>Vanguard-1 TLE</option>
 <option value="low_inclination"{{" selected" if scene.get("tle_preset")=="low_inclination" else ""}}>Low Inclination TLE</option>
 <option value="iss"{{" selected" if scene.get("tle_preset")=="iss" else ""}}>ISS/LEO ~420km TLE</option>
@@ -223,7 +230,7 @@ footer{{padding:4px 12px calc(4px + env(safe-area-inset-bottom, 0px));color:#9ab
 <option value="7200" data-kind="lunar"{{" selected" if scene.get("window_min")==7200 else ""}}>120 h</option></select></label>
 <label style="white-space:nowrap">Scale <select id="scale-switch" aria-label="Scale switch">
 <option value="auto" selected>Auto</option><option value="leo">LEO</option><option value="lunar">Lunar</option></select></label>
-<button id="btn-refresh">Refresh</button>
+</div>
 </header>
 <span id="status" role="status" aria-live="polite"></span><div id="legend-row" aria-label="Legend"><span><span style="color:#ff8c1a">■</span> Magnetopause (orange)</span><span><span style="color:#2fd67e">■</span> Bow shock / open field lines (green, dashed)</span><span><span style="color:#ffd166">■</span> Radiation belts (yellow, dashed)</span><span><span style="color:#4fc3f7">■</span> Magnetosheath / solar wind</span></div>
 <main>
@@ -253,7 +260,7 @@ footer{{padding:4px 12px calc(4px + env(safe-area-inset-bottom, 0px));color:#9ab
 <polyline points="{_svg_path(pts(sl_xz.get('magnetopause', {}), 'z'), scale=scale2d)}" fill="none" stroke="#ff8c1a" stroke-width="2"/>
 <polyline points="{_svg_path(pts(sl_xz.get('bow_shock', {}), 'z'), scale=scale2d)}" fill="none" stroke="#2fd67e" stroke-width="1.5" stroke-dasharray="4 3"/>
 <circle cx="450" cy="180" r="{scale2d:.1f}" fill="rgba(30,100,180,0.5)" stroke="#8fd7ff"/>
-<text x="8" y="14" fill="#8fd7ff">+Z North</text><text x="880" y="14" text-anchor="end" fill="#8fd7ff">+X Sun</text>
+<text x="20" y="20" fill="#8fd7ff">+Z North</text><text x="860" y="20" text-anchor="end" fill="#8fd7ff">+X Sun</text>
 </g>
 <g id="slice-xy-g" style="display:none">
 {poly(sl_xy.get('bow_shock', {}), 'y', 'rgba(79,195,247,0.18)')}{poly(sl_xy.get('magnetopause', {}), 'y', 'rgba(47,214,126,0.18)')}<g><rect x="{450.0-20*scale2d:.1f}" y="{180.0-scale2d:.1f}" width="{12*scale2d:.1f}" height="{2*scale2d:.1f}" fill="rgba(255,90,90,0.55)" stroke="#ff5a5a" stroke-width="1.5" stroke-dasharray="5 3"/><line x1="{450.0-20*scale2d:.1f}" y1="180" x2="{450.0-8*scale2d:.1f}" y2="180" stroke="#ff5a5a" stroke-width="2"/><line x1="{450.0-8*scale2d:.1f}" y1="180" x2="{450.0-20*scale2d:.1f}" y2="180" stroke="#ff8c1a" stroke-width="2" marker-end="url(#tail-arrow)"/><text x="{450.0-20*scale2d:.1f}" y="{180.0-1.6*scale2d:.1f}" fill="#ff8c1a">tail toward -X</text></g>
@@ -261,18 +268,18 @@ footer{{padding:4px 12px calc(4px + env(safe-area-inset-bottom, 0px));color:#9ab
 <polyline points="{_svg_path(pts(sl_xy.get('magnetopause', {}), 'y'), scale=scale2d)}" fill="none" stroke="#ff8c1a" stroke-width="2"/>
 <polyline points="{_svg_path(pts(sl_xy.get('bow_shock', {}), 'y'), scale=scale2d)}" fill="none" stroke="#2fd67e" stroke-width="1.5" stroke-dasharray="4 3"/>
 <circle cx="450" cy="180" r="{scale2d:.1f}" fill="rgba(30,100,180,0.5)" stroke="#8fd7ff"/>
-<text x="8" y="355" fill="#8fd7ff">+Y Dusk</text><text x="880" y="14" text-anchor="end" fill="#8fd7ff">+X Sun</text>
+<text x="20" y="340" fill="#8fd7ff">+Y Dusk</text><text x="860" y="20" text-anchor="end" fill="#8fd7ff">+X Sun</text>
 </g>
 <g id="slice-yz-g" style="display:none">
 {poly({'x': sl_yz.get('bow_shock', {}).get('y', []), 'z': sl_yz.get('bow_shock', {}).get('z', [])}, 'z', 'rgba(79,195,247,0.18)')}{poly({'x': sl_yz.get('magnetopause', {}).get('y', []), 'z': sl_yz.get('magnetopause', {}).get('z', [])}, 'z', 'rgba(47,214,126,0.18)')}{belt_circles('z')}
 <polyline points="{_svg_path(list(zip(sl_yz.get("magnetopause", {}).get("y", []), sl_yz.get("magnetopause", {}).get("z", []))), scale=scale2d)}" fill="none" stroke="#ff8c1a" stroke-width="2"/>
 <polyline points="{_svg_path(list(zip(sl_yz.get("bow_shock", {}).get("y", []), sl_yz.get("bow_shock", {}).get("z", []))), scale=scale2d)}" fill="none" stroke="#2fd67e" stroke-width="1.5" stroke-dasharray="4 3"/>
 <circle cx="450" cy="180" r="{scale2d:.1f}" fill="rgba(30,100,180,0.5)" stroke="#8fd7ff"/>
-<text x="8" y="14" fill="#8fd7ff">+Z North</text><text x="880" y="14" text-anchor="end" fill="#8fd7ff">+Y Dusk</text>
+<text x="20" y="20" fill="#8fd7ff">+Z North</text><text x="860" y="20" text-anchor="end" fill="#8fd7ff">+Y Dusk</text>
 </g>
 <line id="vel2d" x1="450" y1="180" x2="450" y2="180" stroke="#ff5a5a" stroke-width="2"/>
 <circle id="sat2d" cx="450" cy="180" r="5" fill="#ff5a5a"/>
-</svg><div id="slice-note">Zones (light fill, schematic): magnetosphere (green fill) inside orange magnetopause; magnetosheath between orange magnetopause and green dashed bow shock; tail/plasma-sheet band (red) at x &minus;20&ndash;&minus;8 R_E; radiation belts (yellow dashed rings, schematic radii 1.5&ndash;4.5 R_E). Axes: X-Z plane: +X Sun (Sun direction), +Z North; X-Y plane: +X Sun, +Y Dusk; Y-Z plane: +Y Dusk, +Z North.</div>
+</svg><div id="slice-note">Zones (schematic): magnetosphere (green, inside orange magnetopause); magnetosheath (orange to green dashed bow shock); tail band (red); belts (yellow dashed). X-Z plane: +X Sun (Sun direction), +Z North; X-Y plane: +X Sun, +Y Dusk; Y-Z plane: +Y Dusk, +Z North.</div>
 </div>
 <div id="scale-bar" style="margin:4px 0;font-size:12px;color:#8fd7ff" title="Scale bar: 10 R_E in GSM (Earth-centre origin)"><span style="display:inline-block;width:{10*scale2d:.0f}px;border-bottom:2px solid #8fd7ff;border-left:1px solid #8fd7ff;border-right:1px solid #8fd7ff"></span> 10 R_E
 </aside>
@@ -282,7 +289,7 @@ footer{{padding:4px 12px calc(4px + env(safe-area-inset-bottom, 0px));color:#9ab
 <span id="timeline-label">T+0h .. T+{(int((_dt.fromisoformat(orb[-1]["time"])-_dt.fromisoformat(orb[0]["time"])).total_seconds()//3600) if orb and len(orb)>1 else 0)}h</span>
 <button id="play">Play</button><button id="pause">Pause</button>
 <input type="range" id="scrub" min="0" max="{max(len(orb)-1, 0)}" value="{now_idx}" step="1">
-<span id="current-time-regime">{initial_time} &middot; {now_p.get('regime', '')}</span>
+<div id="current-time-regime" class="compact-time">{initial_time_esc} &middot; {regime_esc}</div>
 </div>
 <footer>L1 measurement point -> GSM calculation. Empirical model (IGRF n&lt;=4, Shue/Fairfield), not MHD. GSM: +X Sun, +Y Dusk, +Z North. Drivers from L1 (NOAA SWPC RTSW); boundaries/regimes computed in GSM relative to Earth centre.</footer>
 <script type="application/json" id="scene-data">{scene_json}</script>
@@ -384,7 +391,7 @@ document.getElementById('scale-switch').addEventListener('change',e=>{{const g=g
  if(mode==='auto' && scene.orbit_kind==='lunar_transfer') rng=[[-75,25],[-65,65]];
  if(mode==='auto') rng=[[-25,16],[-16,16]];
  Plotly.relayout(g,{{'scene.xaxis.range':rng[0],'scene.yaxis.range':rng[1],'scene.zaxis.range':rng[1]}},0);}});
-const layersDetails=document.getElementById('layers-details'); if(layersDetails && window.matchMedia('(min-width: 901px)').matches) layersDetails.open=true;
+function resizePlot(){{const g=gd(); if(g&&window.Plotly&&window.Plotly.Plots) window.Plotly.Plots.resize(g);}} window.addEventListener('resize',resizePlot); window.addEventListener('orientationchange',resizePlot); const layersDetails=document.getElementById('layers-details'); if(layersDetails && window.matchMedia('(min-width: 901px)').matches) layersDetails.open=true;
 update(idx);
 (function initFromSearch(){{const q=new URLSearchParams(location.search); if(!q.has('orbit') && !q.has('tle_preset') && !q.has('window_minutes') && !q.has('window_min') && !q.has('window_hours') && !q.has('scale')) return;
  const preset=q.get('orbit')||q.get('tle_preset')||'vanguard'; let wm=q.get('window_minutes')||q.get('window_min'); if(q.get('window_hours')) wm=String(Number(q.get('window_hours'))*60);
