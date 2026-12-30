@@ -18,6 +18,7 @@ from solarwind.application.sim.sgp4_orbit import propagate_time_series
 from solarwind.infrastructure.viz.plot2d import plot_slice
 from solarwind.infrastructure.viz.plot3d import build_figure
 from solarwind.application.scene_builder import build_scene
+from solarwind.infrastructure.ingest.swpc import fetch_wind, fetch_mag
 from solarwind.interfaces.web.schemas import serialize_scene
 
 
@@ -27,7 +28,7 @@ def _parse_dt(value):
 
 def cmd_weather(args):
     pos = (args.x, args.y, args.z)
-    result = live_point_run(pos)
+    result = live_point_run(pos, wind=fetch_wind(), mag=fetch_mag())
     print(json.dumps(result, indent=2, default=str))
     return 0
 
