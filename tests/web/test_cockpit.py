@@ -66,7 +66,7 @@ def test_index_cockpit_markers(client, monkeypatch):
                    "REGIME", "MLT", "LAYERS", "Play", "Pause", "Empirical model"]:
         assert needle in r.text
     assert 'data-layer="magnetopause"' in r.text
-    assert "slice-xz-btn" in r.text and "slice-xy-btn" in r.text
+    assert 'id="plane-selector"' in r.text and 'value="xz"' in r.text and 'value="yz"' in r.text
     assert r.text.count('id="slice2d"') == 1
     assert "current-time-regime" in r.text and "id=\"scrub-label\"" not in r.text
     assert "00:00:00 UTC" in r.text

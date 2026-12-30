@@ -92,12 +92,13 @@ header{{display:flex;gap:12px;align-items:center;padding:5px 12px;border-bottom:
 .metric b{{color:#8fd7ff}}
 button{{background:#16263a;color:#d8e6f5;border:1px solid #335;padding:4px 8px;cursor:pointer;font-size:12px}}
 main{{display:flex;gap:10px;padding:8px 10px;height:52vh}}
+#panel{{display:flex;flex-direction:column;gap:4px}}
 #scene-wrap{{flex:0 0 73%;min-height:0}}
 #panel{{flex:0 0 27%;border:1px solid #223;background:#0a1220;padding:8px;overflow:auto}}
 #panel h3{{margin:5px 0}} label{{display:block;margin:3px 0;font-size:13px}}
-#slice-wrap{{height:28vh;padding:0 10px 6px;border-top:1px solid #223}}
+#slice-wrap{{border-top:1px solid #223;padding:4px 0}}
 #slice-wrap .slice-head{{display:flex;gap:8px;align-items:center;font-size:13px;margin:4px 0}}
-#slice2d{{width:100%;height:calc(28vh - 30px);background:#05070d;border:1px solid #223}}
+#slice2d{{width:100%;height:22vh;background:#05070d;border:1px solid #223}}
 #timeline{{display:flex;gap:10px;align-items:center;padding:6px 12px;border-top:1px solid #223;font-size:13px}}
 #timeline input[type=range]{{flex:1}}
 footer{{padding:4px 12px;color:#9ab;font-size:12px}}
@@ -124,11 +125,10 @@ footer{{padding:4px 12px;color:#9ab;font-size:12px}}
 <label><input type="checkbox" data-layer="field_line" checked> Field lines</label>
 <label><input type="checkbox" data-layer="orbit" checked> Orbit track</label>
 <label><input type="checkbox" data-layer="dipole" checked> Dipole axis</label>
-</aside>
-</main>
 <div id="slice-wrap">
-<div class="slice-head"><span>2D slice</span>
-<button id="slice-xz-btn">X-Z</button><button id="slice-xy-btn">X-Y</button>
+<div class="slice-head"><span>Plane</span>
+<select id="plane-selector" aria-label="Plane selector">
+<option value="3d">3D</option><option value="xz" selected>X-Z</option><option value="xy">X-Y</option><option value="yz">Y-Z</option></select>
 <span id="slice-label">X-Z</span></div>
 <svg id="slice2d" viewBox="0 0 900 360" preserveAspectRatio="none">
 <g id="slice-xz-g">
@@ -143,10 +143,13 @@ footer{{padding:4px 12px;color:#9ab;font-size:12px}}
 <circle cx="450" cy="180" r="{scale2d:.1f}" fill="rgba(30,100,180,0.5)" stroke="#8fd7ff"/>
 <text x="8" y="14" fill="#8fd7ff">+X Sun</text><text x="8" y="355" fill="#8fd7ff">+Y Dusk</text>
 </g>
+<g id="slice-yz-g" style="display:none"></g>
 <line id="vel2d" x1="450" y1="180" x2="450" y2="180" stroke="#ff5a5a" stroke-width="2"/>
 <circle id="sat2d" cx="450" cy="180" r="5" fill="#ff5a5a"/>
 </svg>
 </div>
+</aside>
+</main>
 <div id="timeline">
 <button id="play">Play</button><button id="pause">Pause</button>
 <input type="range" id="scrub" min="0" max="{max(len(orb)-1, 0)}" value="{now_idx}" step="1">
@@ -158,6 +161,12 @@ footer{{padding:4px 12px;color:#9ab;font-size:12px}}
 const scene=JSON.parse(document.getElementById('scene-data').textContent);
 const orb=scene.orbit||[];
 let idx=parseInt(document.getElementById('scrub').value,10), timer=null, sliceMode='xz';
+function setPlane(mode){{ sliceMode=mode; const sel=document.getElementById('plane-selector'); if(sel) sel.value=mode;
+ document.getElementById('slice-wrap').style.display=mode==='3d'?'none':'';
+ document.getElementById('slice-xz-g').style.display=mode==='xz'?'':'none';
+ document.getElementById('slice-xy-g').style.display=mode==='xy'?'':'none';
+ document.getElementById('slice-yz-g').style.display=mode==='yz'?'':'none';
+ document.getElementById('slice-label').textContent=mode==='3d'?'3D':mode==='xz'?'X-Z':mode==='xy'?'X-Y':'Y-Z'; update(idx);}}
 function fmtTime(iso){{try{{const d=new Date(iso); return String(d.getUTCHours()).padStart(2,'0')+':'+String(d.getUTCMinutes()).padStart(2,'0')+':'+String(d.getUTCSeconds()).padStart(2,'0')+' UTC';}}catch(e){{return iso;}}}}
 function gd(){{return document.querySelector('.plotly-graph-div');}}
 function findTrace(name){{const g=gd(); if(!g||!g.data) return -1; return g.data.findIndex(t=>t.name===name);}}
@@ -183,18 +192,16 @@ function update(i){{ if(!orb.length || !Number.isInteger(i)) return;
      const v=p.velocity_gsm_kms, s=0.05;
      Plotly.restyle(g,{{x:[p.gsm_re[0],p.gsm_re[0]+v[0]*s],y:[p.gsm_re[1],p.gsm_re[1]+v[1]*s],z:[p.gsm_re[2],p.gsm_re[2]+v[2]*s]}},[vi]);}}
  }}
- const coord=sliceMode==='xz'?p.gsm_re[2]:p.gsm_re[1];
- const sat=document.getElementById('sat2d'); if(sat){{sat.setAttribute('cx',450+p.gsm_re[0]*{scale2d}); sat.setAttribute('cy',180-coord*{scale2d});}}
+ const coord=sliceMode==='xz'?p.gsm_re[2]:(sliceMode==='yz'?p.gsm_re[2]:p.gsm_re[1]);
+ const horiz=sliceMode==='yz'?p.gsm_re[1]:p.gsm_re[0];
+ const sat=document.getElementById('sat2d'); if(sat){{sat.setAttribute('cx',450+horiz*{scale2d}); sat.setAttribute('cy',180-coord*{scale2d});}}
  const vel=document.getElementById('vel2d'); if(vel&&p.velocity_gsm_kms){{
-   const vcoord=sliceMode==='xz'?p.velocity_gsm_kms[2]:p.velocity_gsm_kms[1];
-   vel.setAttribute('x1',450+p.gsm_re[0]*{scale2d}); vel.setAttribute('y1',180-coord*{scale2d});
-   vel.setAttribute('x2',450+(p.gsm_re[0]+p.velocity_gsm_kms[0]*0.05)*{scale2d}); vel.setAttribute('y2',180-(coord+vcoord*0.05)*{scale2d});}}
+   const vcoord=sliceMode==='xz'?p.velocity_gsm_kms[2]:(sliceMode==='yz'?p.velocity_gsm_kms[2]:p.velocity_gsm_kms[1]);
+ const vhoriz=sliceMode==='yz'?p.velocity_gsm_kms[1]:p.velocity_gsm_kms[0];
+   vel.setAttribute('x1',450+horiz*{scale2d}); vel.setAttribute('y1',180-coord*{scale2d});
+   vel.setAttribute('x2',450+(horiz+vhoriz*0.05)*{scale2d}); vel.setAttribute('y2',180-(coord+vcoord*0.05)*{scale2d});}}
 }}
-function setSlice(mode){{sliceMode=mode; document.getElementById('slice-xz-g').style.display=mode==='xz'?'':'none';
- document.getElementById('slice-xy-g').style.display=mode==='xy'?'':'none';
- document.getElementById('slice-label').textContent=mode==='xz'?'X-Z':'X-Y'; update(idx);}}
-document.getElementById('slice-xz-btn').addEventListener('click',()=>setSlice('xz'));
-document.getElementById('slice-xy-btn').addEventListener('click',()=>setSlice('xy'));
+document.getElementById('plane-selector').addEventListener('change',e=>setPlane(e.target.value));
 document.getElementById('scrub').addEventListener('input',e=>update(parseInt(e.target.value,10)));
 document.getElementById('play').addEventListener('click',()=>{{if(timer) return; timer=setInterval(()=>update(idx+1>=orb.length?0:idx+1),500);}});
 document.getElementById('pause').addEventListener('click',()=>{{clearInterval(timer); timer=null;}});
@@ -217,19 +224,6 @@ document.getElementById('btn-refresh').addEventListener('click',()=>refetch('tle
 document.getElementById('btn-tle').addEventListener('click',()=>refetch('tle_preset='+(scene.tle_preset==='vanguard'?'low_inclination':'vanguard')+'&window_minutes='+(scene.window_min||30)));
 document.getElementById('btn-window').addEventListener('click',()=>{{const w=scene.window_min===30?120:(scene.window_min===120?360:30);
  refetch('tle_preset='+encodeURIComponent(scene.tle_preset||'vanguard')+'&window_minutes='+w);}});
-async function showCrossSection(plane){{ const r=await fetch('/api/cross-section?plane='+plane); const d=await r.json();
- document.getElementById('cs-label').textContent=d.plane+'  R_mp='+d.r_mp_re+' R_E  P_dyn='+d.p_dyn_npa+' nPa';
- const svg=document.getElementById('cs-svg'); const axis=d.plane==='xz'?'z':'y';
- const pts=(c)=>c.x.map((x,i)=>`${{120+x*5.5}},${{120-c[axis][i]*5.5}}`).join(' ');
- svg.innerHTML=`<polyline points="${{pts(d.magnetopause)}}" fill="none" stroke="#ff8c1a" stroke-width="2"/><polyline points="${{pts(d.bow_shock)}}" fill="none" stroke="#2fd67e" stroke-width="1.5" stroke-dasharray="4 3"/><circle cx="120" cy="120" r="5.5" fill="rgba(30,100,180,0.5)" stroke="#8fd7ff"/>`+
- d.radiation_belts.map(b=>`<polyline points="${{pts(b)}}" fill="none" stroke="#ffd166" stroke-width="1" stroke-dasharray="3 3"/>`).join('')+
- d.field_lines.map(l=>`<polyline points="${{pts(l)}}" fill="none" stroke="cyan" stroke-width="1"/>`).join('')+
- `<text x="8" y="14" fill="#8fd7ff">+X Sun</text><text x="8" y="235" fill="#8fd7ff">+${{axis.toUpperCase()}} ${{d.plane==='xz'?'North':'Dusk'}}</text>`; }}
-document.getElementById('btn-plane-xz').addEventListener('click',()=>showCrossSection('xz'));
-document.getElementById('btn-plane-xy').addEventListener('click',()=>showCrossSection('xy'));
-document.getElementById('btn-plane-xz-2').addEventListener('click',()=>showCrossSection('xz'));
-document.getElementById('btn-plane-xy-2').addEventListener('click',()=>showCrossSection('xy'));
-showCrossSection('xz');
 update(idx);
 </script></body></html>"""
 @app.get("/", response_class=HTMLResponse)
