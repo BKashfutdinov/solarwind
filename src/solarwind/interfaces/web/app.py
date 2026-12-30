@@ -47,9 +47,6 @@ def _resolve_scene_params(tle_preset=None, orbit=None, window_minutes=None, wind
     if window_minutes is not None and window_min is not None and window_minutes != window_min:
         raise HTTPException(status_code=422, detail="window_minutes and window_min disagree")
     wm = window_minutes if window_minutes is not None else window_min
-    if window_hours is not None and wm is not None:
-        if window_hours not in LUNAR_WINDOW_HOURS or wm != window_hours * 60:
-            raise HTTPException(status_code=422, detail="window_hours and window_minutes disagree")
     kind = orbit_preset(preset)["kind"]
     windows = supported_windows_min(preset)
     if window_hours is not None:
@@ -57,7 +54,16 @@ def _resolve_scene_params(tle_preset=None, orbit=None, window_minutes=None, wind
             raise HTTPException(status_code=422, detail="window_hours only applies to lunar_transfer")
         if window_hours not in LUNAR_WINDOW_HOURS:
             raise HTTPException(status_code=422, detail=f"window_hours must be one of {LUNAR_WINDOW_HOURS}")
-        if wm is None: wm = window_hours * 60
+        if wm is None:
+            wm = window_hours * 60
+        elif wm in LUNAR_WINDOW_HOURS:
+            wm = wm * 60
+        if wm != window_hours * 60:
+            raise HTTPException(status_code=422, detail="window_hours and window_minutes disagree")
+    elif kind == "lunar_transfer" and wm in LUNAR_WINDOW_HOURS:
+        # window_minutes / window_min given in hours (24/72/120) for lunar.
+        window_hours = wm
+        wm = wm * 60
     if wm is not None and wm not in windows:
         raise HTTPException(status_code=422, detail=f"window_minutes must be one of {windows} for orbit {preset!r}")
     return preset, (wm if wm is not None else orbit_preset(preset)["windows_min"][0]), window_hours, scale
@@ -212,9 +218,9 @@ footer{{padding:4px 12px calc(4px + env(safe-area-inset-bottom, 0px));color:#9ab
 <option value="30" data-kind="tle"{{" selected" if scene.get("window_min")==30 else ""}}>30 min</option>
 <option value="120" data-kind="tle"{{" selected" if scene.get("window_min")==120 else ""}}>120 min</option>
 <option value="360" data-kind="tle"{{" selected" if scene.get("window_min")==360 else ""}}>360 min</option>
-<option value="24" data-kind="lunar" data-hours="1"{{" selected" if scene.get("window_min")==1440 else ""}}>24 h</option>
-<option value="72" data-kind="lunar" data-hours="1"{{" selected" if scene.get("window_min")==4320 else ""}}>72 h</option>
-<option value="120" data-kind="lunar" data-hours="1"{{" selected" if scene.get("window_min")==7200 else ""}}>120 h</option></select></label>
+<option value="1440" data-kind="lunar"{{" selected" if scene.get("window_min")==1440 else ""}}>24 h</option>
+<option value="4320" data-kind="lunar"{{" selected" if scene.get("window_min")==4320 else ""}}>72 h</option>
+<option value="7200" data-kind="lunar"{{" selected" if scene.get("window_min")==7200 else ""}}>120 h</option></select></label>
 <label style="white-space:nowrap">Scale <select id="scale-switch" aria-label="Scale switch">
 <option value="auto" selected>Auto</option><option value="leo">LEO</option><option value="lunar">Lunar</option></select></label>
 <button id="btn-refresh">Refresh</button>
@@ -336,7 +342,7 @@ document.querySelectorAll('[data-layer]').forEach(cb=>cb.addEventListener('chang
 function syncControlsFromResponse(d){{const preset=d.tle_preset||'vanguard'; const kind=d.orbit_kind||(preset==='lunar_transfer'?'lunar_transfer':'tle');
  const osel=document.getElementById('orbit-selector'); if(osel && [...osel.options].some(o=>o.value===preset)) osel.value=preset;
  const wsel=document.getElementById('window-selector');
- if(wsel && d.window_min!==undefined && d.window_min!==null){{ const want=kind==='lunar_transfer' ? String(d.window_min/60) : String(d.window_min);
+ if(wsel && d.window_min!==undefined && d.window_min!==null){{ const want=String(d.window_min);
    const opts=[...wsel.options]; const idx=opts.findIndex(o=>o.value===want && ((kind==='lunar_transfer' && o.dataset.kind==='lunar') || (kind!=='lunar_transfer' && o.dataset.kind==='tle')));
    if(idx>=0) wsel.selectedIndex=idx; }}
  const sc=document.getElementById('scale-switch'); if(sc && [...sc.options].some(o=>o.value===(kind==='lunar_transfer'?'lunar':'auto'))) sc.value=kind==='lunar_transfer'?'lunar':'auto';
@@ -362,14 +368,14 @@ async function refetch(params){{try{{const resp=await fetch('/api/scene?' +param
  syncControlsFromResponse(d); await rebuildFigure(params); update(0);}}catch(e){{console.error('refetch failed',e); const st=document.getElementById('status'); if(st) st.textContent='Error: '+e.message;}}}}
 document.getElementById('btn-refresh').addEventListener('click',()=>refetch(currentParams()));
 function currentParams(){{const sel=document.getElementById('orbit-selector'); const preset=sel?sel.value:(scene.tle_preset||'vanguard');
- const kind=preset==='lunar_transfer'?'lunar_transfer':'tle';
  const wsel=document.getElementById('window-selector'); let w=wsel?wsel.value:String(scene.window_min||30);
- if(kind==='lunar_transfer'){{ if(!wsel||wsel.value==='30'||wsel.value==='120'||wsel.value==='360') w='1440'; else w=String(Number(wsel.value)*60); }}
+ if(preset==='lunar_transfer' && !['1440','4320','7200'].includes(w)) w='1440';
+ if(preset!=='lunar_transfer' && ['1440','4320','7200'].includes(w)) w='30';
  const sc=document.getElementById('scale-switch'); const q='tle_preset='+encodeURIComponent(preset)+'&window_minutes='+w; return sc? q+'&scale='+encodeURIComponent(sc.value) : q;}}
 function syncWindowForOrbit(){{const sel=document.getElementById('orbit-selector'); const preset=sel?sel.value:(scene.tle_preset||'vanguard');
  const wsel=document.getElementById('window-selector');
- if(preset==='lunar_transfer'){{ if(wsel && ['30','120','360'].includes(wsel.value)) wsel.value='24'; }}
- else {{ if(wsel && ['24','72','120'].includes(wsel.value)) wsel.value='30'; }}
+ if(preset==='lunar_transfer'){{ if(wsel && !['1440','4320','7200'].includes(wsel.value)) wsel.value='1440'; }}
+ else {{ if(wsel && ['1440','4320','7200'].includes(wsel.value)) wsel.value='30'; }}
  const scale=document.getElementById('scale-switch'); if(scale) scale.value=preset==='lunar_transfer'?'lunar':'auto';}}
 document.getElementById('orbit-selector').addEventListener('change',()=>{{syncWindowForOrbit(); refetch(currentParams());}});
 document.getElementById('window-selector').addEventListener('change',()=>refetch(currentParams()));
