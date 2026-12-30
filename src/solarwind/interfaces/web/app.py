@@ -4,7 +4,7 @@ FastAPI (uvicorn) serving Plotly 3D HTML. Backend: ``application.scene_builder``
 (``infrastructure.viz.plot3d`` adds Plotly figures). Run: ``python -m solarwind.interfaces.web.app``
 (or: ``uvicorn solarwind.interfaces.web.app:app --host 0.0.0.0 --port 8003``).
 """
-import json, math, os
+import html, json, math, os
 from datetime import datetime as _dt
 
 from fastapi import FastAPI, Query, HTTPException
@@ -104,6 +104,9 @@ def _cockpit_html(scene):
     scene_json = json.dumps(scene)
     now_p = orb[now_idx] if orb else {}
     initial_time = _fmt_timestamp_utc(now_p.get("time", scene.get("timestamp_utc", "")))
+    ephemeris_label = html.escape(str(scene.get("ephemeris_label") or scene.get("tle_preset") or "TLE"))
+    tle_disabled = " disabled" if scene.get("orbit_kind") == "lunar_transfer" else ""
+    tle_hint = '<span id="tle-hint">SGP4 not used for TLI</span>' if scene.get("orbit_kind") == "lunar_transfer" else ""
     def _disp(v, fmt):
         try: return fmt % float(v)
         except Exception: return str(v)
@@ -172,7 +175,7 @@ footer{{padding:4px 12px calc(4px + env(safe-area-inset-bottom, 0px));color:#9ab
 <h3>REGIME</h3><div id="regime">—</div>
 <h3>MLT</h3><div id="mlt">—</div>
 <h3>ALT</h3><div id="alt">r_re = <span id="r-re">—</span> R_E &middot; alt_km &approx; <span id="alt-km">—</span> km</div>
-<h3>TLE</h3><label>Ephemeris: <select id="tle-control" aria-label="TLE control"{{" disabled" if scene.get("orbit_kind")=="lunar_transfer" else ""}}><option>{{scene.get("ephemeris_label") or scene.get("tle_preset") or "TLE"}}</option></select></label>{'<span id="tle-hint">SGP4 not used for TLI</span>' if scene.get("orbit_kind")=="lunar_transfer" else ''}
+<h3>TLE</h3><label>Ephemeris: <select id="tle-control" aria-label="TLE control"{tle_disabled}><option id="ephemeris-option">{ephemeris_label}</option></select></label>{tle_hint}
 <h3>LAYERS</h3><details id="layers-details"><summary>Layers</summary>
 <label><input type="checkbox" data-layer="earth" checked> Earth</label>
 <label><input type="checkbox" data-layer="magnetopause" checked> Magnetopause</label>
@@ -283,6 +286,7 @@ async function refetch(params){{const r=await fetch('/api/scene?'+params); const
  scene=d; orb=d.orbit||[]; idx=0;
  document.getElementById('scene-data').textContent=JSON.stringify(d);
  document.getElementById('badge').textContent=d.live?'LIVE':'FALLBACK';
+ document.getElementById('ephemeris-option').textContent=d.ephemeris_label||d.tle_preset||'TLE';
  document.getElementById('m-pdyn').textContent=Number(d.p_dyn_npa).toFixed(2); document.getElementById('m-rmp').textContent=Number(d.r_mp_re).toFixed(1);
  document.getElementById('m-bz').textContent=(Number(d.bz_gsm_nt)>=0?'+':'')+Number(d.bz_gsm_nt).toFixed(1); document.getElementById('m-dst').textContent=Number(d.dst_nt||0).toFixed(1);
  document.querySelectorAll('.metric').forEach(el=>el.removeAttribute('title'));
