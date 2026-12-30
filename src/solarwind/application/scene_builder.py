@@ -168,8 +168,17 @@ def orbit_track(tle=DEFAULT_TLE, now=None, window_min=30, step_min=2, r_mp=None,
                     velocity_gsm_kms=d))
     return out
 
-def slice_xz(p_dyn, bz_nt, n=72):
-    """Typed X-Z (other axis = 0) contours."""
+def slice_plane(plane, p_dyn, bz_nt, n=72):
+    """Typed contours in ``plane`` ("xz" or "xy"; other axis = 0).
+
+    Both planes use the same radius-vs-angle Shue/Fairfield
+    contours (theta from +X, second coordinate = r*sin(theta));
+    only the serialised axis name differs ("z" vs "y", decided
+    in ``schemas.serialize_scene``), so there is no separate
+    per-plane logic to keep apart.
+    """
+    if plane not in ("xz", "xy"):
+        raise ValueError(f"plane must be one of ('xz', 'xy'), got {plane!r}")
     from solarwind.domain.models.external import shue_magnetopause_radius, bow_shock_radius
     th = [2*math.pi*i/n for i in range(n)]
     def contour(fn):
@@ -179,16 +188,13 @@ def slice_xz(p_dyn, bz_nt, n=72):
             earth=Contour(x=tuple(math.cos(a) for a in th), second=tuple(math.sin(a) for a in th)),
             p_dyn_npa=p_dyn, bz_gsm_nt=bz_nt)
 
+def slice_xz(p_dyn, bz_nt, n=72):
+    """Thin wrapper: ``slice_plane("xz", ...)``."""
+    return slice_plane("xz", p_dyn, bz_nt, n=n)
+
 def slice_xy(p_dyn, bz_nt, n=72):
-    """Typed X-Y (other axis = 0) contours."""
-    from solarwind.domain.models.external import shue_magnetopause_radius, bow_shock_radius
-    th = [2*math.pi*i/n for i in range(n)]
-    def contour(fn):
-        return Contour(x=tuple(fn(a)*math.cos(a) for a in th), second=tuple(fn(a)*math.sin(a) for a in th))
-    return Slice(magnetopause=contour(lambda a: shue_magnetopause_radius(a, p_dyn, bz_nt)),
-            bow_shock=contour(lambda a: bow_shock_radius(a, p_dyn, bz_nt)),
-            earth=Contour(x=tuple(math.cos(a) for a in th), second=tuple(math.sin(a) for a in th)),
-            p_dyn_npa=p_dyn, bz_gsm_nt=bz_nt)
+    """Thin wrapper: ``slice_plane("xy", ...)``."""
+    return slice_plane("xy", p_dyn, bz_nt, n=n)
 
 def build_scene(drivers=None, tle=DEFAULT_TLE, drivers_provider=None, **kw):
     if drivers is None:
@@ -224,7 +230,7 @@ def build_scene(drivers=None, tle=DEFAULT_TLE, drivers_provider=None, **kw):
         p_dyn_npa=p_dyn, r_mp_re=r_mp,
         earth=earth_grid(), magnetopause=grids["magnetopause"], bow_shock=grids["bow_shock"],
         field_lines=tuple(field_lines_list), field_line_meta=tuple(field_line_meta_list),
-        slice_xz=slice_xz(p_dyn, drivers.bz), slice_xy=slice_xy(p_dyn, drivers.bz),
+        slice_xz=slice_plane("xz", p_dyn, drivers.bz), slice_xy=slice_plane("xy", p_dyn, drivers.bz),
         window_min=window_min, step_min=kw.get("step_min", step_for_window(window_min)),
         tle_preset=kw.get("tle_preset", "vanguard"),
         orbit=tuple(orbit_track(tle=tle, now=now, window_min=window_min,
