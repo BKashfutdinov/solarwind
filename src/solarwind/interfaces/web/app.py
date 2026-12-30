@@ -104,6 +104,7 @@ header{{display:flex;gap:12px;align-items:center;padding:5px 12px;border-bottom:
 .badge{{padding:3px 8px;border-radius:4px;font-weight:bold}} .live{{background:#1d7a3a}} .fallback{{background:#8a5a00}}
 .metric{{white-space:nowrap}} .metric b{{color:#8fd7ff}}
 button{{background:#16263a;color:#d8e6f5;border:1px solid #335;padding:4px 8px;cursor:pointer;font-size:12px}}
+#legend-row{{display:flex;gap:16px;align-items:center;padding:4px 12px;border-bottom:1px solid #223;background:#0a1220;font-size:12px;white-space:nowrap;overflow:hidden}}
 main{{display:flex;gap:10px;padding:8px 10px;height:64vh}}
 #panel{{display:flex;flex-direction:column;gap:4px}}
 #scene-wrap{{flex:0 0 58%;min-height:0}}
@@ -126,6 +127,7 @@ footer{{padding:4px 12px;color:#9ab;font-size:12px}}
 <span id="caption" title="Drivers measured at L1 (NOAA SWPC RTSW); boundaries and regimes computed in GSM relative to Earth centre using current R_mp.">L1 measurement point -&gt; GSM calculation</span>
 <button id="btn-tle">TLE</button><button id="btn-window">Window</button><button id="btn-refresh">Refresh</button>
 </header>
+<div id="legend-row" aria-label="Legend"><span><span style="color:#ff8c1a">■</span> Magnetopause (orange)</span><span><span style="color:#2fd67e">■</span> Bow shock / open field lines (green, dashed)</span><span><span style="color:#ffd166">■</span> Radiation belts (yellow, dashed)</span><span><span style="color:#4fc3f7">■</span> Magnetosheath / solar wind</span></div>
 <main>
 <div id="scene-wrap">{fig_html}</div>
 <aside id="panel">

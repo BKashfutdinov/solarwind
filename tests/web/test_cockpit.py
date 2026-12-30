@@ -131,3 +131,22 @@ def test_header_telemetry_rounding_nowrap(client, monkeypatch):
     assert 'white-space:nowrap' in r.text
     assert '<b id="m-pdyn">1.63</b>' in r.text and '<b id="m-rmp">10.6</b>' in r.text and '<b id="m-bz">+1.1</b>' in r.text
     assert 'P_dyn exact: 1.6284' in r.text and 'R_mp exact: 10.62' in r.text and 'Bz exact: 1.12' in r.text
+
+def test_legend_single_row_under_header(client, monkeypatch):
+    monkeypatch.setattr(web, "build_scene", lambda *a, **k: {
+        "timestamp_utc": "2026-01-01T00:00:00+00:00", "live": True, "r_mp_re": 10.0,
+        "p_dyn_npa": 1.0, "bz_gsm_nt": 0.0, "dst_nt": 0.0, "tle_preset": "vanguard",
+        "window_min": 30, "drivers": {}, "field_lines": [], "field_line_meta": [],
+        "orbit": [{"time": "2026-01-01T00:00:00+00:00", "gsm_re": [1, 0, 0], "mlt": 12.0, "regime": "magnetosphere", "velocity_gsm_kms": [1, 0, 0]}],
+        "slice_xz": {"magnetopause": {"x": [10], "z": [0]}, "bow_shock": {"x": [13], "z": [0]}, "earth": {"x": [1], "z": [0]}}})
+    r = client.get("/")
+    assert r.text.index('</header>') < r.text.index('id="legend-row"') < r.text.index('<main>')
+    assert 'Magnetopause (orange)' in r.text and 'Bow shock / open field lines (green, dashed)' in r.text
+    from solarwind.infrastructure.viz.plot3d import _build_figure_from_scene
+    fig = _build_figure_from_scene({"timestamp_utc": "2026-01-01T00:00:00+00:00", "p_dyn_npa": 1.0, "r_mp_re": 10.0,
+        "earth": [[0.0], [0.0], [0.0]], "magnetopause": [[0.0], [0.0], [0.0]], "bow_shock": [[0.0], [0.0], [0.0]],
+        "field_lines": [[[1, 0, 0], [2, 0, 0]]], "field_line_meta": [{"open": True, "color": "#ff8c1a", "dash": "dash"}],
+        "orbit": [{"time": "2026-01-01T00:00:00+00:00", "gsm_re": [1, 0, 0], "mlt_h": 12.0, "regime": "magnetosphere", "velocity_gsm_kms": [1, 0, 0]}]})
+    assert fig.layout.showlegend is True and fig.layout.legend.orientation == "h"
+    assert "Orange=magnetopause" in (fig.layout.legend.title.text or "")
+    assert fig.layout.legend.y < 0.1  # legend at bottom, modebar (default top-right) does not overlap

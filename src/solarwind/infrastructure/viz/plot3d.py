@@ -90,14 +90,14 @@ def _build_figure_from_scene(scene):
     x_range = (-25.0, 16.0)
     yz_range = (-16.0, 16.0)
     fig.update_layout(title=f"Telemetry Cockpit — P_dyn={scene.get('p_dyn_npa')} nPa, R_mp={scene.get('r_mp_re')} R_E",
-                      showlegend=True, legend=dict(x=0.5, y=1.08, orientation="h", xanchor="center", yanchor="bottom", font=dict(size=10)),
+                      showlegend=True, legend=dict(title="Orange=magnetopause · green/dashed=shock/open lines", x=0.5, y=0.02, orientation="h", xanchor="center", yanchor="bottom", font=dict(size=10)),
                       paper_bgcolor="#05070d", plot_bgcolor="#05070d",
                       scene=dict(xaxis_title="+X Sun", yaxis_title="+Y Dusk", zaxis_title="+Z North",
                                  aspectmode="data", camera=dict(eye=dict(x=1.5, y=1.5, z=1.0)),
                                  xaxis=dict(showbackground=False, range=x_range, gridcolor="#223", zerolinecolor="#334", tickcolor="#334"),
                                  yaxis=dict(showbackground=False, range=yz_range, gridcolor="#223", zerolinecolor="#334", tickcolor="#334"),
                                  zaxis=dict(showbackground=False, range=yz_range, gridcolor="#223", zerolinecolor="#334", tickcolor="#334")),
-                      margin=dict(l=0, r=0, t=40, b=0))
+                      margin=dict(l=0, r=0, t=60, b=40))
     return fig
 
 
