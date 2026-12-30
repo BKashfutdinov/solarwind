@@ -9,7 +9,7 @@ from datetime import datetime as _dt
 
 from fastapi import FastAPI, Query, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse
-from solarwind.application.scene_builder import build_scene, WINDOW_MINUTES, LUNAR_WINDOW_HOURS, ORBIT_PRESETS, orbit_kind_for_preset
+from solarwind.application.scene_builder import build_scene, WINDOW_MINUTES, LUNAR_WINDOW_HOURS, ORBIT_PRESETS, orbit_kind_for_preset, orbit_preset, supported_windows_min
 from solarwind.infrastructure.ingest.drivers import fetch_drivers
 from solarwind.interfaces.web.schemas import serialize_scene
 from solarwind.infrastructure.viz.plot3d import build_figure_html
@@ -50,20 +50,17 @@ def _resolve_scene_params(tle_preset=None, orbit=None, window_minutes=None, wind
     if window_hours is not None and wm is not None:
         if window_hours not in LUNAR_WINDOW_HOURS or wm != window_hours * 60:
             raise HTTPException(status_code=422, detail="window_hours and window_minutes disagree")
-    kind = ORBIT_PRESETS[preset][0]
-    if kind == "lunar_transfer":
-        if window_hours is not None:
-            if window_hours not in LUNAR_WINDOW_HOURS:
-                raise HTTPException(status_code=422, detail=f"window_hours must be one of {LUNAR_WINDOW_HOURS}")
-            if wm is None: wm = window_hours * 60
-        if wm is not None and wm not in (1440, 4320, 7200):
-            raise HTTPException(status_code=422, detail="lunar_transfer window_minutes must be one of (1440, 4320, 7200)")
-    else:
-        if window_hours is not None:
+    kind = orbit_preset(preset)["kind"]
+    windows = supported_windows_min(preset)
+    if window_hours is not None:
+        if kind != "lunar_transfer":
             raise HTTPException(status_code=422, detail="window_hours only applies to lunar_transfer")
-        if wm is not None and wm not in WINDOW_MINUTES:
-            raise HTTPException(status_code=422, detail=f"window_minutes must be one of {WINDOW_MINUTES}")
-    return preset, (wm if wm is not None else (30 if kind == "tle" else 1440)), window_hours, scale
+        if window_hours not in LUNAR_WINDOW_HOURS:
+            raise HTTPException(status_code=422, detail=f"window_hours must be one of {LUNAR_WINDOW_HOURS}")
+        if wm is None: wm = window_hours * 60
+    if wm is not None and wm not in windows:
+        raise HTTPException(status_code=422, detail=f"window_minutes must be one of {windows} for orbit {preset!r}")
+    return preset, (wm if wm is not None else orbit_preset(preset)["windows_min"][0]), window_hours, scale
 
 @app.get("/api/scene")
 def scene(n_lines: int = Query(8, ge=1, le=32),
@@ -75,14 +72,12 @@ def scene(n_lines: int = Query(8, ge=1, le=32),
           orbit_kind: str | None = Query(None),
           scale: str | None = Query(None)):
     preset, wm, wh, _scale = _resolve_scene_params(tle_preset, orbit, window_minutes, window_min, window_hours, scale)
-    kind = ORBIT_PRESETS[preset][0]
+    kind = orbit_preset(preset)["kind"]
     if orbit_kind is not None and orbit_kind not in ("tle", "lunar_transfer"):
         raise HTTPException(status_code=422, detail="orbit_kind must be 'tle' or 'lunar_transfer'")
     if orbit_kind is not None and orbit_kind != kind:
         raise HTTPException(status_code=422, detail=f"orbit_kind {orbit_kind!r} does not match preset {preset!r} ({kind})")
-    if kind == "lunar_transfer" and wh is not None:
-        return serialize_scene(build_scene(drivers_provider=fetch_drivers, tle_preset=preset, window_hours=wh, n_lines=n_lines))
-    return serialize_scene(build_scene(drivers_provider=fetch_drivers, tle_preset=preset, window_min=wm, n_lines=n_lines))
+    return serialize_scene(build_scene(drivers_provider=fetch_drivers, orbit=preset, tle_preset=preset, window_min=wm, n_lines=n_lines))
 
 def _fmt_timestamp_utc(ts):
     """ISO timestamp -> HH:MM:SS UTC (no microseconds)."""
@@ -363,9 +358,7 @@ def index(tle_preset: str | None = Query(None), orbit: str | None = Query(None),
           window_minutes: int | None = Query(None), window_min: int | None = Query(None),
           window_hours: int | None = Query(None), scale: str | None = Query(None)):
     preset, wm, wh, _scale = _resolve_scene_params(tle_preset, orbit, window_minutes, window_min, window_hours, scale)
-    if ORBIT_PRESETS[preset][0] == "lunar_transfer" and wh is not None:
-        return _cockpit_html(serialize_scene(build_scene(drivers_provider=fetch_drivers, tle_preset=preset, window_hours=wh)))
-    return _cockpit_html(serialize_scene(build_scene(drivers_provider=fetch_drivers, tle_preset=preset, window_min=wm)))
+    return _cockpit_html(serialize_scene(build_scene(drivers_provider=fetch_drivers, orbit=preset, tle_preset=preset, window_min=wm)))
 
 if __name__ == "__main__":
     import uvicorn
