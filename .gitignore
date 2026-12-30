@@ -1,0 +1,6 @@
+.idea/
+.ua/
+__pycache__/
+*.pyc
+*.png
+*.html
