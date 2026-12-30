@@ -68,6 +68,7 @@ def test_index_cockpit_markers(client, monkeypatch):
     assert 'data-layer="magnetopause"' in r.text
     assert 'id="plane-selector"' in r.text and 'value="xz"' in r.text and 'value="yz"' in r.text
     assert r.text.count('id="slice2d"') == 1
+    assert "L1 measurement point" in r.text and "GSM" in r.text and 'id="scale-bar"' in r.text and "Earth centre" in r.text
     assert "current-time-regime" in r.text and "id=\"scrub-label\"" not in r.text
     assert "00:00:00 UTC" in r.text
     assert "r = " in r.text and "Alt" in r.text and "alt-km" in r.text

@@ -110,6 +110,7 @@ footer{{padding:4px 12px;color:#9ab;font-size:12px}}
 <span class="metric">Bz <b id="m-bz">{scene.get('bz_gsm_nt')}</b> nT</span>
 <span class="metric">Dst <b id="m-dst">{scene.get('dst_nt', 0)}</b> nT</span>
 <span id="m-time">{_fmt_timestamp_utc(scene.get("timestamp_utc", ""))}</span>
+<span id="caption" title="Drivers measured at L1 (NOAA SWPC RTSW); boundaries and regimes computed in GSM relative to Earth centre using current R_mp.">L1 measurement point -&gt; GSM calculation</span>
 <button id="btn-tle">TLE</button><button id="btn-window">Window</button><button id="btn-refresh">Refresh</button>
 </header>
 <main>
@@ -129,7 +130,7 @@ footer{{padding:4px 12px;color:#9ab;font-size:12px}}
 <div class="slice-head"><span>Plane</span>
 <select id="plane-selector" aria-label="Plane selector">
 <option value="3d">3D</option><option value="xz" selected>X-Z</option><option value="xy">X-Y</option><option value="yz">Y-Z</option></select>
-<span id="slice-label">X-Z</span></div>
+<span id="slice-label" title="2D slice in GSM relative to Earth centre; boundaries use current R_mp">X-Z</span></div>
 <svg id="slice2d" viewBox="0 0 900 360" preserveAspectRatio="none">
 <g id="slice-xz-g">
 <polyline points="{_svg_path(pts(sl_xz.get('magnetopause', {}), 'z'), scale=scale2d)}" fill="none" stroke="#ff8c1a" stroke-width="2"/>
@@ -148,14 +149,16 @@ footer{{padding:4px 12px;color:#9ab;font-size:12px}}
 <circle id="sat2d" cx="450" cy="180" r="5" fill="#ff5a5a"/>
 </svg>
 </div>
+<div id="scale-bar" style="margin:4px 0;font-size:12px;color:#8fd7ff" title="Scale bar: 10 R_E in GSM (Earth-centre origin)"><span style="display:inline-block;width:{10*scale2d:.0f}px;border-bottom:2px solid #8fd7ff;border-left:1px solid #8fd7ff;border-right:1px solid #8fd7ff"></span> 10 R_E
 </aside>
 </main>
+</div>
 <div id="timeline">
 <button id="play">Play</button><button id="pause">Pause</button>
 <input type="range" id="scrub" min="0" max="{max(len(orb)-1, 0)}" value="{now_idx}" step="1">
 <span id="current-time-regime">{initial_time} &middot; {now_p.get('regime', '')}</span>
 </div>
-<footer>Empirical model (IGRF n&lt;=4, Shue/Fairfield), not MHD. GSM: +X Sun, +Y Dusk, +Z North.</footer>
+<footer>Empirical model (IGRF n&lt;=4, Shue/Fairfield), not MHD. GSM: +X Sun, +Y Dusk, +Z North. Drivers from L1 (NOAA SWPC RTSW); boundaries/regimes computed in GSM relative to Earth centre with current R_mp = {scene.get("r_mp_re")} R_E.</footer>
 <script type="application/json" id="scene-data">{scene_json}</script>
 <script>
 const scene=JSON.parse(document.getElementById('scene-data').textContent);
