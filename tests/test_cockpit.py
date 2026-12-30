@@ -1,0 +1,66 @@
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import pytest
+from fastapi.testclient import TestClient
+import viz.web as web
+import viz.plot3d as plot3d
+
+@pytest.fixture()
+def client():
+    return TestClient(web.app)
+
+def test_build_scene_new_fields(monkeypatch):
+    monkeypatch.setattr(plot3d, "fetch_drivers", lambda: {
+        "n_cm3": 5.0, "v_kms": 400.0, "bx": 0.0, "by": 0.0, "bz": -2.0, "live": True})
+    s = plot3d.build_scene(window_min=30)
+    assert isinstance(s["timestamp_utc"], str) and "T" in s["timestamp_utc"]
+    assert s["live"] is True
+    assert s["r_mp_re"] > 0 and s["p_dyn_npa"] > 0
+    assert s["bz_gsm_nt"] == -2.0
+    assert "dst_nt" in s
+    assert len(s["orbit"]) > 0
+    o = s["orbit"][0]
+    assert set(["time", "gsm_re", "mlt_h", "regime"]) <= o.keys()
+    assert 0 <= o["mlt_h"] < 24
+    sl = s["slice_xz"]
+    assert set(sl) >= {"magnetopause", "bow_shock", "earth"}
+    assert len(sl["magnetopause"]["x"]) == len(sl["magnetopause"]["z"]) == len(sl["bow_shock"]["x"])
+    assert len(s["field_line_meta"]) == len(s["field_lines"])
+    assert "color" in s["field_line_meta"][0]
+
+def test_scene_window_and_tle_validation(client):
+    assert client.get("/api/scene?window_minutes=45").status_code == 422
+    assert client.get("/api/scene?tle_preset=nope").status_code == 422
+    assert client.get("/api/scene?n_lines=0").status_code == 422
+    assert client.get("/api/scene?n_lines=33").status_code == 422
+
+def test_scene_new_fields_passthrough(client, monkeypatch):
+    fake = {"timestamp_utc": "2026-01-01T00:00:00+00:00", "live": False, "r_mp_re": 10.0,
+            "p_dyn_npa": 1.0, "bz_gsm_nt": -1.0, "dst_nt": 0.0,
+            "drivers": {"n_cm3": 5.0, "v_kms": 400.0, "bx": 0.0, "by": 0.0, "bz": 0.0},
+            "field_lines": ["default"], "field_line_meta": [],
+            "orbit": [{"time": "2026-01-01T00:00:00+00:00", "gsm_re": [1, 0, 0], "mlt_h": 12.0, "regime": "magnetosphere"}],
+            "slice_xz": {"magnetopause": {"x": [10], "z": [0]}, "bow_shock": {"x": [13], "z": [0]}, "earth": {"x": [1], "z": [0]}}}
+    monkeypatch.setattr(web, "build_scene", lambda *a, **k: dict(fake))
+    r = client.get("/api/scene")
+    assert r.status_code == 200
+    d = r.json()
+    assert d["timestamp_utc"] == fake["timestamp_utc"] and d["live"] is False
+    assert d["bz_gsm_nt"] == -1.0 and d["dst_nt"] == 0.0
+    assert d["orbit"][0]["mlt_h"] == 12.0
+
+def test_index_cockpit_markers(client, monkeypatch):
+    monkeypatch.setattr(web, "build_scene", lambda *a, **k: {
+        "timestamp_utc": "2026-01-01T00:00:00+00:00", "live": True, "r_mp_re": 10.0,
+        "p_dyn_npa": 1.0, "bz_gsm_nt": 0.0, "dst_nt": 0.0, "tle_preset": "vanguard",
+        "window_min": 30, "drivers": {}, "field_lines": [], "field_line_meta": [],
+        "orbit": [{"time": "2026-01-01T00:00:00+00:00", "gsm_re": [1, 0, 0], "gsm": [1, 0, 0],
+                   "mlt_h": 12.0, "mlt": 12.0, "regime": "magnetosphere", "alt_re": 0.0,
+                   "velocity_gsm_kms": [1, 0, 0]}],
+        "slice_xz": {"magnetopause": {"x": [10], "z": [0]}, "bow_shock": {"x": [13], "z": [0]}, "earth": {"x": [1], "z": [0]}}})
+    r = client.get("/")
+    assert r.status_code == 200
+    for needle in ["LIVE", "P_dyn", "R_mp", "Bz", "Dst", "TLE", "Window", "Refresh",
+                   "REGIME", "MLT", "LAYERS", "Play", "Pause", "Empirical model"]:
+        assert needle in r.text
+    assert 'data-layer="magnetopause"' in r.text
