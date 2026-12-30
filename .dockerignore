@@ -1,0 +1,15 @@
+.git
+.github
+.ua
+.idea
+.pytest_cache
+__pycache__
+*.pyc
+*.py[cod]
+tests/
+dump_repo.py
+repo_snapshot.md
+*.html
+*.png
+.env
+*.local
