@@ -12,6 +12,12 @@ from solarwind.application.scene_builder import (  # noqa: F401
 from solarwind.infrastructure.ingest.swpc import fetch_latest_valid  # noqa: F401
 
 
+def _orbit_customdata(p, idx):
+    """Per-point customdata so hover/click can set the UI idx."""
+    return [idx, p.get("regime", ""), p.get("source_tag", ""),
+            p.get("local_n_cm3"), p.get("local_v_kms"), p.get("local_p_dyn_npa"),
+            p.get("local_bz_nt"), p.get("lag_min"), p.get("condition_note", "")]
+
 def _build_figure_from_scene(scene):
     """Build Plotly figure from a serialized dict or typed Scene (serialized here)."""
     if not isinstance(scene, dict):
@@ -77,6 +83,12 @@ def _build_figure_from_scene(scene):
             _seg(run); run = []
         run.append(p)
     if run: _seg(run)
+    if orb:
+        fig.add_trace(go.Scatter3d(x=[p["gsm_re"][0] for p in orb], y=[p["gsm_re"][1] for p in orb],
+                                   z=[p["gsm_re"][2] for p in orb], mode="markers", name="orbit_points",
+                                   marker=dict(size=4, color="rgba(255,255,255,0.9)"),
+                                   customdata=[_orbit_customdata(p, i) for i, p in enumerate(orb)],
+                                   hovertemplate="idx %{customdata[0]} %{customdata[1]} n %{customdata[3]} v %{customdata[4]} Pdyn %{customdata[5]} Bz %{customdata[6]} lag %{customdata[7]}<extra>%{customdata[2]}</extra>", showlegend=False))
     if orb:
         now_idx = 0
         for i, p in enumerate(orb):
