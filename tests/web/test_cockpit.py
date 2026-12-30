@@ -101,3 +101,19 @@ def test_figure_scale_legend():
     assert not any(n.startswith("field_line_") or n.startswith("orbit_segment_") for n in names)
     assert "Open field lines" in names and "Closed field lines" in names and "orbit" in names
     assert {d.name for d in fig.data if d.showlegend} == {"magnetopause", "bow_shock", "Open field lines", "Closed field lines", "orbit"}
+
+def test_slice_zones_and_axis_labels(client, monkeypatch):
+    monkeypatch.setattr(web, "build_scene", lambda *a, **k: {
+        "timestamp_utc": "2026-01-01T00:00:00+00:00", "live": True, "r_mp_re": 10.0,
+        "p_dyn_npa": 1.63, "bz_gsm_nt": 1.1, "dst_nt": 0.0, "tle_preset": "vanguard",
+        "window_min": 30, "drivers": {}, "field_lines": [], "field_line_meta": [],
+        "orbit": [{"time": "2026-01-01T00:00:00+00:00", "gsm_re": [1, 0, 0], "mlt": 12.0, "regime": "magnetosphere", "velocity_gsm_kms": [1, 0, 0]}],
+        "slice_xz": {"magnetopause": {"x": [10, -10], "z": [0, 0]}, "bow_shock": {"x": [13, -13], "z": [0, 0]}, "earth": {"x": [1], "z": [0]}},
+        "slice_xy": {"magnetopause": {"x": [10], "y": [0]}, "bow_shock": {"x": [13], "y": [0]}, "earth": {"x": [1], "y": [0]}},
+        "slice_yz": {"magnetopause": {"y": [10], "z": [0]}, "bow_shock": {"y": [13], "z": [0]}, "earth": {"y": [1], "z": [0]}}})
+    r = client.get("/")
+    assert r.status_code == 200
+    assert 'id="slice-label"' not in r.text  # duplicate label removed
+    assert 'id="slice-note"' in r.text and "magnetosheath" in r.text and "schematic" in r.text.lower()
+    assert "rgba(79,195,247" in r.text and "rgba(47,214,126" in r.text  # light zone fills
+    assert r.text.count('>+X Sun</text>') >= 2 and ('>+Z North</text>' in r.text or '+Z North (X=0' in r.text)
