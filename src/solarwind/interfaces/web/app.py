@@ -4,12 +4,11 @@ FastAPI (uvicorn) serving Plotly 3D HTML. Backend: ``application.scene_builder``
 (``infrastructure.viz.plot3d`` adds Plotly figures). Run: ``python -m solarwind.interfaces.web.app``
 (or: ``uvicorn solarwind.interfaces.web.app:app --host 0.0.0.0 --port 8003``).
 """
-import os
+import json, math, os
 
-from fastapi import FastAPI, Query
-from fastapi.responses import HTMLResponse
-from solarwind.infrastructure.viz.plot3d import build_scene, build_figure
-from solarwind.application.scene_builder import fetch_drivers
+from fastapi import FastAPI, Query, HTTPException
+from fastapi.responses import HTMLResponse, JSONResponse
+from solarwind.application.scene_builder import (build_scene, fetch_drivers, field_lines, field_line_meta, WINDOW_MINUTES, tle_for_preset)
 
 app = FastAPI(title="Telemetry Cockpit", version="1.0")
 
@@ -39,7 +38,7 @@ def scene(n_lines: int = Query(8, ge=1, le=32),
         from solarwind.application.scene_builder import field_lines
         data["field_lines"] = field_lines(data["drivers"], n_lines=n_lines)
         try:
-            from viz.plot3d import field_line_meta
+            from solarwind.application.scene_builder import field_line_meta
             data["field_line_meta"] = field_line_meta(data["drivers"], n_lines=n_lines)
         except Exception:
             pass

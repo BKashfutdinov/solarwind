@@ -155,7 +155,7 @@ def orbit_track(tle=DEFAULT_TLE, now=None, window_min=30, step_min=2, r_mp=None,
 
 def slice_xz(p_dyn, bz_nt, n=72):
     """Precomputed X-Z (y=0) contours: magnetopause, bow shock, Earth."""
-    from models.external_field import shue_magnetopause_radius, bow_shock_radius
+    from solarwind.domain.models.external import shue_magnetopause_radius, bow_shock_radius
     th = [2*math.pi*i/n for i in range(n)]
     def contour(fn):
         return {"x": [round(fn(a)*math.cos(a), 4) for a in th],
