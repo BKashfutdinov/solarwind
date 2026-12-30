@@ -24,6 +24,7 @@ def test_build_scene_new_fields(monkeypatch):
     assert 0 <= o["mlt_h"] < 24
     sl = s["slice_xz"]
     assert set(sl) >= {"magnetopause", "bow_shock", "earth"}
+    assert set(s["slice_xy"]) >= {"magnetopause", "bow_shock", "earth"}
     assert len(sl["magnetopause"]["x"]) == len(sl["magnetopause"]["z"]) == len(sl["bow_shock"]["x"])
     assert len(s["field_line_meta"]) == len(s["field_lines"])
     assert "color" in s["field_line_meta"][0]
@@ -64,3 +65,32 @@ def test_index_cockpit_markers(client, monkeypatch):
                    "REGIME", "MLT", "LAYERS", "Play", "Pause", "Empirical model"]:
         assert needle in r.text
     assert 'data-layer="magnetopause"' in r.text
+    assert "slice-xz-btn" in r.text and "slice-xy-btn" in r.text
+    assert r.text.count('id="slice2d"') == 1
+    assert "current-time-regime" in r.text and "id=\"scrub-label\"" not in r.text
+    assert "00:00:00 UTC" in r.text
+    assert "r = " in r.text and "Alt" in r.text and "alt-km" in r.text
+
+def test_figure_scale_legend():
+    from solarwind.infrastructure.viz.plot3d import _build_figure_from_scene
+    scene = {
+        "timestamp_utc": "2026-01-01T00:00:00+00:00", "p_dyn_npa": 1.0, "r_mp_re": 10.0,
+        "earth": [[0.0], [0.0], [0.0]], "magnetopause": [[0.0], [0.0], [0.0]], "bow_shock": [[0.0], [0.0], [0.0]],
+        "field_lines": [[[1, 0, 0], [2, 0, 0]], [[1, 0, 0], [2, 0, 0]]],
+        "field_line_meta": [{"open": True, "color": "#ff8c1a", "dash": "dash"},
+                            {"open": False, "color": "#2fd67e", "dash": "solid"}],
+        "orbit": [{"time": "2026-01-01T00:00:00+00:00", "gsm_re": [1, 0, 0], "mlt_h": 12.0,
+                   "regime": "magnetosphere", "velocity_gsm_kms": [1, 0, 0]}],
+        "slice_xz": {"bow_shock": {"x": [13], "z": [0]}},
+    }
+    fig = _build_figure_from_scene(scene)
+    layout = fig.layout
+    assert layout.scene.aspectmode == "data"
+    assert layout.scene.xaxis.range == (-35.0, 20.0)
+    assert layout.scene.yaxis.range == (-22.0, 22.0) and layout.scene.zaxis.range == (-22.0, 22.0)
+    assert layout.paper_bgcolor == layout.plot_bgcolor
+    assert layout.showlegend is True and layout.legend.orientation == "h"
+    names = [d.name for d in fig.data]
+    assert not any(n.startswith("field_line_") or n.startswith("orbit_segment_") for n in names)
+    assert "Open field lines" in names and "Closed field lines" in names and "orbit" in names
+    assert {d.name for d in fig.data if d.showlegend} == {"magnetopause", "bow_shock", "Open field lines", "Closed field lines", "orbit"}

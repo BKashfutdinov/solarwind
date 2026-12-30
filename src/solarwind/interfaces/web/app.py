@@ -34,7 +34,7 @@ def scene(n_lines: int = Query(8, ge=1, le=32),
     return build_scene(tle_preset=tle_preset, window_min=window_minutes, n_lines=n_lines)
 
 def _fmt_timestamp_utc(ts):
-    """ISO timestamp -> HH:MM:SS UTC (fallback: raw string)."""
+    """ISO timestamp -> HH:MM:SS UTC (no microseconds)."""
     try:
         from datetime import datetime
         dt = datetime.fromisoformat(str(ts))
@@ -42,20 +42,18 @@ def _fmt_timestamp_utc(ts):
     except Exception:
         return str(ts)
 
-def _svg_path(points, scale=55, cx=120, cy=120):
-    return " ".join(f"{cx + x*scale:.1f},{cy - z*scale:.1f}" for x, z in points)
+def _svg_path(points, scale=55, cx=450, cy=180, axis="z"):
+    key = "z" if axis == "z" else "y"
+    return " ".join(f"{cx + x*scale:.1f},{cy - v*scale:.1f}" for x, v in points)
 
 def _cockpit_html(scene):
     fig_html = build_figure_html(scene)
-    sl = scene.get("slice_xz", {})
-    mp = sl.get("magnetopause", {}); bs = sl.get("bow_shock", {})
-    mp_pts = list(zip(mp.get("x", []), mp.get("z", [])))
-    bs_pts = list(zip(bs.get("x", []), bs.get("z", [])))
-    r_bs = max((math.hypot(x, z) for x, z in zip(bs.get("x", []), bs.get("z", []))), default=0.0)
-    scale2d = 120.0 / max(r_bs, 15.0)  # dynamic: max(r_bs, 15) R_E fits in 240px
+    sl_xz = scene.get("slice_xz", {}); sl_xy = scene.get("slice_xy", {})
+    r_mp = scene.get("r_mp_re") or 10.0
+    scale2d = 170.0 / max(2.2 * r_mp, 15.0)
+    def pts(d, axis):
+        return list(zip(d.get("x", []), d.get(axis, [])))
     orb = scene.get("orbit", [])
-    now_idx = max(range(len(orb)), key=lambda i: orb[i]["time"] <= scene.get("timestamp_utc", "")) if orb else 0
-    # Actually choose last point at/before timestamp (string compare works for ISO)
     now_idx = 0
     for i, p in enumerate(orb):
         if p["time"] <= scene.get("timestamp_utc", ""):
@@ -63,21 +61,27 @@ def _cockpit_html(scene):
     badge = "LIVE" if scene.get("live") else "FALLBACK"
     badge_cls = "live" if scene.get("live") else "fallback"
     scene_json = json.dumps(scene)
+    now_p = orb[now_idx] if orb else {}
+    initial_time = _fmt_timestamp_utc(now_p.get("time", scene.get("timestamp_utc", "")))
     return f"""<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>Telemetry Cockpit</title>
 <style>
-body{{background:#05070d;color:#d8e6f5;font-family:monospace;margin:0}}
-header{{display:flex;gap:14px;align-items:center;padding:10px 14px;border-bottom:1px solid #223;background:#0a1220}}
-.badge{{padding:4px 10px;border-radius:4px;font-weight:bold}} .live{{background:#1d7a3a}} .fallback{{background:#8a5a00}}
-.metric{{display:flex;gap:6px}} .metric b{{color:#8fd7ff}}
-button{{background:#16263a;color:#d8e6f5;border:1px solid #335;padding:5px 10px;cursor:pointer}}
-main{{display:flex;gap:10px;padding:10px}}
-#scene-wrap{{flex:0 0 68%;min-height:55vh}}
-#panel{{flex:1;border:1px solid #223;background:#0a1220;padding:10px}}
-#panel h3{{margin:6px 0}} label{{display:block;margin:4px 0}}
-#timeline{{padding:10px 14px;border-top:1px solid #223}}
-footer{{padding:8px 14px;color:#9ab;font-size:12px}}
-input[type=range]{{width:100%}}
+html,body{{height:100vh;margin:0;overflow:hidden}}
+body{{background:#05070d;color:#d8e6f5;font-family:monospace}}
+header{{display:flex;gap:12px;align-items:center;padding:5px 12px;border-bottom:1px solid #223;background:#0a1220;font-size:13px}}
+.badge{{padding:3px 8px;border-radius:4px;font-weight:bold}} .live{{background:#1d7a3a}} .fallback{{background:#8a5a00}}
+.metric b{{color:#8fd7ff}}
+button{{background:#16263a;color:#d8e6f5;border:1px solid #335;padding:4px 8px;cursor:pointer;font-size:12px}}
+main{{display:flex;gap:10px;padding:8px 10px;height:52vh}}
+#scene-wrap{{flex:0 0 73%;min-height:0}}
+#panel{{flex:0 0 27%;border:1px solid #223;background:#0a1220;padding:8px;overflow:auto}}
+#panel h3{{margin:5px 0}} label{{display:block;margin:3px 0;font-size:13px}}
+#slice-wrap{{height:28vh;padding:0 10px 6px;border-top:1px solid #223}}
+#slice-wrap .slice-head{{display:flex;gap:8px;align-items:center;font-size:13px;margin:4px 0}}
+#slice2d{{width:100%;height:calc(28vh - 30px);background:#05070d;border:1px solid #223}}
+#timeline{{display:flex;gap:10px;align-items:center;padding:6px 12px;border-top:1px solid #223;font-size:13px}}
+#timeline input[type=range]{{flex:1}}
+footer{{padding:4px 12px;color:#9ab;font-size:12px}}
 </style></head><body>
 <header>
 <span class="badge {badge_cls}" id="badge">{badge}</span>
@@ -86,18 +90,14 @@ input[type=range]{{width:100%}}
 <span class="metric">Bz <b id="m-bz">{scene.get('bz_gsm_nt')}</b> nT</span>
 <span class="metric">Dst <b id="m-dst">{scene.get('dst_nt', 0)}</b> nT</span>
 <span id="m-time">{_fmt_timestamp_utc(scene.get("timestamp_utc", ""))}</span>
-<button id="btn-tle">TLE</button>
-<button id="btn-window">Window</button>
-<button id="btn-refresh">Refresh</button>
+<button id="btn-tle">TLE</button><button id="btn-window">Window</button><button id="btn-refresh">Refresh</button>
 </header>
 <main>
 <div id="scene-wrap">{fig_html}</div>
 <aside id="panel">
-<h3>REGIME / STATUS</h3><div id="regime">—</div>
+<h3>REGIME</h3><div id="regime">—</div>
 <h3>MLT</h3><div id="mlt">—</div>
-<h3>Alt (R_E)</h3><div id="alt">—</div>
-<h3>r (R_E)</h3><div id="r-re">—</div>
-<h3>Alt (km)</h3><div id="alt-km">—</div>
+<h3>ALT</h3><div id="alt">r = <span id="r-re">—</span> R_E &middot; Alt &approx; <span id="alt-km">—</span> km</div>
 <h3>LAYERS</h3>
 <label><input type="checkbox" data-layer="earth" checked> Earth</label>
 <label><input type="checkbox" data-layer="magnetopause" checked> Magnetopause</label>
@@ -105,29 +105,41 @@ input[type=range]{{width:100%}}
 <label><input type="checkbox" data-layer="field_line" checked> Field lines</label>
 <label><input type="checkbox" data-layer="orbit" checked> Orbit track</label>
 <label><input type="checkbox" data-layer="dipole" checked> Dipole axis</label>
-<h3>2D X-Z slice</h3>
-<svg id="slice2d" viewBox="0 0 240 240" width="240" height="240" style="background:#05070d;border:1px solid #223">
-<polyline points="{_svg_path(mp_pts, scale=scale2d)}" fill="none" stroke="#ff8c1a" stroke-width="2"/>
-<polyline points="{_svg_path(bs_pts, scale=scale2d)}" fill="none" stroke="#2fd67e" stroke-width="1.5" stroke-dasharray="4 3"/>
-<circle cx="120" cy="120" r="{scale2d:.1f}" fill="rgba(30,100,180,0.5)" stroke="#8fd7ff"/>
-<line id="vel2d" x1="120" y1="120" x2="120" y2="120" stroke="#ff5a5a" stroke-width="2"/>
-<circle id="sat2d" cx="120" cy="120" r="5" fill="#ff5a5a"/>
-<text x="8" y="14" fill="#8fd7ff">+X Sun</text><text x="8" y="235" fill="#8fd7ff">+Z North</text>
-</svg>
 </aside>
 </main>
+<div id="slice-wrap">
+<div class="slice-head"><span>2D slice</span>
+<button id="slice-xz-btn">X-Z</button><button id="slice-xy-btn">X-Y</button>
+<span id="slice-label">X-Z</span></div>
+<svg id="slice2d" viewBox="0 0 900 360" preserveAspectRatio="none">
+<g id="slice-xz-g">
+<polyline points="{_svg_path(pts(sl_xz.get('magnetopause', {}), 'z'), scale=scale2d)}" fill="none" stroke="#ff8c1a" stroke-width="2"/>
+<polyline points="{_svg_path(pts(sl_xz.get('bow_shock', {}), 'z'), scale=scale2d)}" fill="none" stroke="#2fd67e" stroke-width="1.5" stroke-dasharray="4 3"/>
+<circle cx="450" cy="180" r="{scale2d:.1f}" fill="rgba(30,100,180,0.5)" stroke="#8fd7ff"/>
+<text x="8" y="14" fill="#8fd7ff">+X Sun</text><text x="8" y="355" fill="#8fd7ff">+Z North</text>
+</g>
+<g id="slice-xy-g" style="display:none">
+<polyline points="{_svg_path(pts(sl_xy.get('magnetopause', {}), 'y'), scale=scale2d)}" fill="none" stroke="#ff8c1a" stroke-width="2"/>
+<polyline points="{_svg_path(pts(sl_xy.get('bow_shock', {}), 'y'), scale=scale2d)}" fill="none" stroke="#2fd67e" stroke-width="1.5" stroke-dasharray="4 3"/>
+<circle cx="450" cy="180" r="{scale2d:.1f}" fill="rgba(30,100,180,0.5)" stroke="#8fd7ff"/>
+<text x="8" y="14" fill="#8fd7ff">+X Sun</text><text x="8" y="355" fill="#8fd7ff">+Y Dusk</text>
+</g>
+<line id="vel2d" x1="450" y1="180" x2="450" y2="180" stroke="#ff5a5a" stroke-width="2"/>
+<circle id="sat2d" cx="450" cy="180" r="5" fill="#ff5a5a"/>
+</svg>
+</div>
 <div id="timeline">
-<button id="play">Play</button>
-<button id="pause">Pause</button>
+<button id="play">Play</button><button id="pause">Pause</button>
 <input type="range" id="scrub" min="0" max="{max(len(orb)-1, 0)}" value="{now_idx}" step="1">
-<span id="scrub-label">NOW</span>
+<span id="current-time-regime">{initial_time} &middot; {now_p.get('regime', '')}</span>
 </div>
 <footer>Empirical model (IGRF n&lt;=4, Shue/Fairfield), not MHD. GSM: +X Sun, +Y Dusk, +Z North.</footer>
 <script type="application/json" id="scene-data">{scene_json}</script>
 <script>
 const scene=JSON.parse(document.getElementById('scene-data').textContent);
 const orb=scene.orbit||[];
-let idx=parseInt(document.getElementById('scrub').value,10), timer=null;
+let idx=parseInt(document.getElementById('scrub').value,10), timer=null, sliceMode='xz';
+function fmtTime(iso){{try{{const d=new Date(iso); return String(d.getUTCHours()).padStart(2,'0')+':'+String(d.getUTCMinutes()).padStart(2,'0')+':'+String(d.getUTCSeconds()).padStart(2,'0')+' UTC';}}catch(e){{return iso;}}}}
 function gd(){{return document.querySelector('.plotly-graph-div');}}
 function findTrace(name){{const g=gd(); if(!g||!g.data) return -1; return g.data.findIndex(t=>t.name===name);}}
 function update(i){{ if(!orb.length) return; idx=Math.max(0,Math.min(orb.length-1,i));
@@ -135,37 +147,43 @@ function update(i){{ if(!orb.length) return; idx=Math.max(0,Math.min(orb.length-
  document.getElementById('scrub').value=idx;
  document.getElementById('regime').textContent=p.regime;
  document.getElementById('mlt').textContent=(p.mlt_h!==undefined?p.mlt_h:p.mlt)+' h';
- document.getElementById('alt').textContent=p.alt_re;
- document.getElementById('r-re').textContent=p.r_re; document.getElementById('alt-km').textContent=(p.alt_re!==undefined?p.alt_re*6378.135:null);
- document.getElementById('scrub-label').textContent=p.time+'  '+p.regime;
+ document.getElementById('r-re').textContent=p.r_re;
+ const altRe=p.alt_re!==undefined?p.alt_re:(p.r_re!==undefined?p.r_re-1:null);
+ document.getElementById('alt-km').textContent=altRe!==null?Math.round(altRe*6378.135):'—';
+ document.getElementById('current-time-regime').textContent=fmtTime(p.time)+' · '+p.regime;
  const g=gd(); if(g&&window.Plotly){{
    let ii=findTrace('NOW'); if(ii>=0) Plotly.restyle(g,{{x:[p.gsm_re[0]],y:[p.gsm_re[1]],z:[p.gsm_re[2]],text:[p.time+' MLT '+p.mlt_h+' '+p.regime]}},[ii]);
    let vi=findTrace('velocity'); if(vi>=0&&p.velocity_gsm_kms){{
      const v=p.velocity_gsm_kms, s=0.05;
      Plotly.restyle(g,{{x:[p.gsm_re[0],p.gsm_re[0]+v[0]*s],y:[p.gsm_re[1],p.gsm_re[1]+v[1]*s],z:[p.gsm_re[2],p.gsm_re[2]+v[2]*s]}},[vi]);}}
  }}
- const sat=document.getElementById('sat2d'); if(sat){{sat.setAttribute('cx',120+p.gsm_re[0]*{scale2d}); sat.setAttribute('cy',120-p.gsm_re[2]*{scale2d});}}
+ const coord=sliceMode==='xz'?p.gsm_re[2]:p.gsm_re[1];
+ const sat=document.getElementById('sat2d'); if(sat){{sat.setAttribute('cx',450+p.gsm_re[0]*{scale2d}); sat.setAttribute('cy',180-coord*{scale2d});}}
  const vel=document.getElementById('vel2d'); if(vel&&p.velocity_gsm_kms){{
-   vel.setAttribute('x1',120+p.gsm_re[0]*{scale2d}); vel.setAttribute('y1',120-p.gsm_re[2]*{scale2d});
-   vel.setAttribute('x2',120+(p.gsm_re[0]+p.velocity_gsm_kms[0]*0.05)*{scale2d}); vel.setAttribute('y2',120-(p.gsm_re[2]+p.velocity_gsm_kms[2]*0.05)*{scale2d});}}
+   const vcoord=sliceMode==='xz'?p.velocity_gsm_kms[2]:p.velocity_gsm_kms[1];
+   vel.setAttribute('x1',450+p.gsm_re[0]*{scale2d}); vel.setAttribute('y1',180-coord*{scale2d});
+   vel.setAttribute('x2',450+(p.gsm_re[0]+p.velocity_gsm_kms[0]*0.05)*{scale2d}); vel.setAttribute('y2',180-(coord+vcoord*0.05)*{scale2d});}}
 }}
+function setSlice(mode){{sliceMode=mode; document.getElementById('slice-xz-g').style.display=mode==='xz'?'':'none';
+ document.getElementById('slice-xy-g').style.display=mode==='xy'?'':'none';
+ document.getElementById('slice-label').textContent=mode==='xz'?'X-Z':'X-Y'; update(idx);}}
+document.getElementById('slice-xz-btn').addEventListener('click',()=>setSlice('xz'));
+document.getElementById('slice-xy-btn').addEventListener('click',()=>setSlice('xy'));
 document.getElementById('scrub').addEventListener('input',e=>update(parseInt(e.target.value,10)));
 document.getElementById('play').addEventListener('click',()=>{{if(timer) return; timer=setInterval(()=>update(idx+1>=orb.length?0:idx+1),500);}});
 document.getElementById('pause').addEventListener('click',()=>{{clearInterval(timer); timer=null;}});
 document.querySelectorAll('[data-layer]').forEach(cb=>cb.addEventListener('change',()=>{{
  const g=gd(); if(!g||!g.data||!window.Plotly) return;
- const idxs=g.data.map((t,i)=>t.name.startsWith(cb.dataset.layer)?i:-1).filter(i=>i>=0);
+ const match=(n)=>cb.dataset.layer==='field_line'?/field lines/i.test(n):cb.dataset.layer==='orbit'?n.startsWith('orbit'):cb.dataset.layer==='dipole'?n==='dipole_axis':n===cb.dataset.layer;
+ const idxs=g.data.map((t,i)=>match(t.name)?i:-1).filter(i=>i>=0);
  if(idxs.length) Plotly.restyle(g,{{visible:cb.checked}},idxs);}}));
 async function refetch(params){{const r=await fetch('/api/scene?'+params); const d=await r.json();
- // Targeted JSON refresh (no page reload): replace scene state, rebuild orbit/scrub,
- // and update header metrics in place. 3D figure is rebuilt via build_figure_html
- // server-side on next page load; here we update only client state that JSON carries.
  scene=d; orb=d.orbit||[]; idx=0;
  document.getElementById('scene-data').textContent=JSON.stringify(d);
  document.getElementById('badge').textContent=d.live?'LIVE':'FALLBACK';
  document.getElementById('m-pdyn').textContent=d.p_dyn_npa; document.getElementById('m-rmp').textContent=d.r_mp_re;
  document.getElementById('m-bz').textContent=d.bz_gsm_nt; document.getElementById('m-dst').textContent=d.dst_nt;
- document.getElementById('m-time').textContent=d.timestamp_utc;
+ document.getElementById('m-time').textContent=fmtTime(d.timestamp_utc);
  const scrub=document.getElementById('scrub'); scrub.max=Math.max(orb.length-1,0); scrub.value=0;
  if(timer){{clearInterval(timer); timer=null;}}
  update(0);}}
@@ -175,7 +193,6 @@ document.getElementById('btn-window').addEventListener('click',()=>{{const w=sce
  refetch('tle_preset='+encodeURIComponent(scene.tle_preset||'vanguard')+'&window_minutes='+w);}});
 update(idx);
 </script></body></html>"""
-
 @app.get("/", response_class=HTMLResponse)
 def index(tle_preset: str = Query("vanguard"), window_minutes: int = Query(30, ge=30, le=360)):
     if window_minutes not in WINDOW_MINUTES:

@@ -157,6 +157,18 @@ def slice_xz(p_dyn, bz_nt, n=72):
             "earth": {"x": [round(math.cos(a), 4) for a in th], "z": [round(math.sin(a), 4) for a in th]},
             "p_dyn_npa": round(p_dyn, 4), "bz_gsm_nt": round(bz_nt, 4)}
 
+def slice_xy(p_dyn, bz_nt, n=72):
+    """Precomputed X-Y (z=0) contours: magnetopause, bow shock, Earth."""
+    from solarwind.domain.models.external import shue_magnetopause_radius, bow_shock_radius
+    th = [2*math.pi*i/n for i in range(n)]
+    def contour(fn):
+        return {"x": [round(fn(a)*math.cos(a), 4) for a in th],
+                "y": [round(fn(a)*math.sin(a), 4) for a in th]}
+    return {"magnetopause": contour(lambda a: shue_magnetopause_radius(a, p_dyn, bz_nt)),
+            "bow_shock": contour(lambda a: bow_shock_radius(a, p_dyn, bz_nt)),
+            "earth": {"x": [round(math.cos(a), 4) for a in th], "y": [round(math.sin(a), 4) for a in th]},
+            "p_dyn_npa": round(p_dyn, 4), "bz_gsm_nt": round(bz_nt, 4)}
+
 def fetch_drivers():
     """Live SWPC RTSW drivers; falls back to nominal values on failure."""
     try:
@@ -201,6 +213,7 @@ def build_scene(drivers=None, tle=DEFAULT_TLE, **kw):
         "field_lines": field_lines_list,
         "field_line_meta": field_line_meta_list,
         "slice_xz": slice_xz(p_dyn, drivers["bz"]),
+        "slice_xy": slice_xy(p_dyn, drivers["bz"]),
         "window_min": window_min, "step_min": kw.get("step_min", step_for_window(window_min)),
         "tle_preset": kw.get("tle_preset", "vanguard"),
         "orbit": orbit_track(tle=tle, now=now, window_min=window_min,

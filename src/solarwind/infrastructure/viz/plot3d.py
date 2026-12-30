@@ -20,30 +20,36 @@ def _build_figure_from_scene(scene):
         if name in scene:
             x, y, z = scene[name]
             fig.add_trace(go.Surface(x=x, y=y, z=z, colorscale=[[0, colour], [1, colour]],
-                                     opacity=opacity, showscale=False, name=name))
+                                     opacity=opacity, showscale=False, name=name, showlegend=(name in ("magnetopause", "bow_shock"))))
     surf("earth", "rgba(30,100,180,0.55)", 0.55)
     surf("magnetopause", "rgba(255,120,40,0.35)", 0.35)
     surf("bow_shock", "rgba(80,200,120,0.25)", 0.25)
     fig.add_trace(go.Scatter3d(x=[0, 0], y=[0, 0], z=[-1.5, 1.5], mode="lines",
-                               name="dipole_axis", line=dict(color="white", dash="dash", width=2)))
+                               name="dipole_axis", line=dict(color="white", dash="dash", width=2), showlegend=False))
     meta = scene.get("field_line_meta", [])
+    seen_open = seen_closed = False
     for i, line in enumerate(scene.get("field_lines", [])):
         m = meta[i] if i < len(meta) else {}
+        is_open = bool(m.get("open"))
+        show = (is_open and not seen_open) or (not is_open and not seen_closed)
+        if is_open: seen_open = True
+        else: seen_closed = True
         fig.add_trace(go.Scatter3d(x=[p[0] for p in line], y=[p[1] for p in line], z=[p[2] for p in line],
-                                   mode="lines", name=f"field_line_{i}",
-                                   line=dict(color=m.get("color", "cyan"), width=2, dash=m.get("dash", "solid")), showlegend=False))
+                                   mode="lines", name="Open field lines" if is_open else "Closed field lines",
+                                   line=dict(color=m.get("color", "cyan"), width=2, dash=m.get("dash", "solid")), showlegend=show,
+                                   hovertemplate="x %{x:.1f} y %{y:.1f} z %{z:.1f}"))
     orb = scene.get("orbit", [])
     ts = scene.get("timestamp_utc", "")
     past = [p for p in orb if p["time"] <= ts]; future = [p for p in orb if p["time"] > ts]
     if past:
         fig.add_trace(go.Scatter3d(x=[p["gsm_re"][0] for p in past], y=[p["gsm_re"][1] for p in past],
                                    z=[p["gsm_re"][2] for p in past], mode="markers+lines",
-                                   name="orbit_past", marker=dict(size=3, color="rgba(120,120,120,0.6)"),
-                                   line=dict(color="rgba(120,120,120,0.6)", width=2)))
+                                   name="orbit", marker=dict(size=3, color="rgba(120,120,120,0.6)"),
+                                   line=dict(color="rgba(120,120,120,0.6)", width=2), showlegend=True, hovertemplate="x %{x:.1f} y %{y:.1f} z %{z:.1f}"))
     if future:
         fig.add_trace(go.Scatter3d(x=[p["gsm_re"][0] for p in future], y=[p["gsm_re"][1] for p in future],
                                    z=[p["gsm_re"][2] for p in future], mode="markers+lines",
-                                   name="orbit_future", marker=dict(size=3, color="gray"),
+                                   name="orbit_future", marker=dict(size=3, color="gray"), showlegend=False,
                                    line=dict(color="gray", width=2, dash="dash")))
     def _seg(run):
         if len(run) >= 2:
@@ -64,25 +70,27 @@ def _build_figure_from_scene(scene):
         np_ = orb[now_idx]
         fig.add_trace(go.Scatter3d(x=[np_["gsm_re"][0]], y=[np_["gsm_re"][1]], z=[np_["gsm_re"][2]],
                                    mode="markers", name="NOW", marker=dict(size=8, color="yellow"),
-                                   text=[f"{np_['time']} MLT {np_.get('mlt_h', np_.get('mlt'))} {np_['regime']}"]))
+                                   text=[f"{np_['time']} MLT {np_.get('mlt_h', np_.get('mlt'))} {np_['regime']}"], hovertemplate="NOW %{text}", showlegend=False))
         v = np_.get("velocity_gsm_kms", [0, 0, 0])
         fig.add_trace(go.Scatter3d(x=[np_["gsm_re"][0], np_["gsm_re"][0] + v[0]*0.05],
                                    y=[np_["gsm_re"][1], np_["gsm_re"][1] + v[1]*0.05],
                                    z=[np_["gsm_re"][2], np_["gsm_re"][2] + v[2]*0.05],
-                                   mode="lines", name="velocity", line=dict(color="#ff5a5a", width=3)))
+                                   mode="lines", name="velocity", line=dict(color="#ff5a5a", width=3), showlegend=False))
     bs = scene.get("slice_xz", {}).get("bow_shock", {})
     if bs.get("x"):
         fig.add_trace(go.Scatter3d(x=bs["x"], y=[0]*len(bs["x"]), z=bs["z"], mode="lines",
-                                   name="bow_shock_contour", line=dict(color="#2fd67e", width=2)))
+                                   name="bow_shock_contour", line=dict(color="#2fd67e", width=2), showlegend=False))
     r_mp = scene.get('r_mp_re') or 10.0
-    rng = (-1.6 * r_mp, 1.6 * r_mp)
+    x_range = (-3.5 * r_mp, 2.0 * r_mp)  # -35..+20 for r_mp=10
+    yz_range = (-2.2 * r_mp, 2.2 * r_mp)  # -22..+22 for r_mp=10
     fig.update_layout(title=f"Telemetry Cockpit — P_dyn={scene.get('p_dyn_npa')} nPa, R_mp={scene.get('r_mp_re')} R_E",
-                      showlegend=False, paper_bgcolor="#05070d", plot_bgcolor="#05070d",
+                      showlegend=True, legend=dict(x=0.5, y=1.08, orientation="h", xanchor="center", yanchor="bottom", font=dict(size=10)),
+                      paper_bgcolor="#05070d", plot_bgcolor="#05070d",
                       scene=dict(xaxis_title="+X Sun", yaxis_title="+Y Dusk", zaxis_title="+Z North",
                                  aspectmode="data", camera=dict(eye=dict(x=1.5, y=1.5, z=1.0)),
-                                 xaxis=dict(range=rng, gridcolor="#223", zerolinecolor="#334"),
-                                 yaxis=dict(range=rng, gridcolor="#223", zerolinecolor="#334"),
-                                 zaxis=dict(range=rng, gridcolor="#223", zerolinecolor="#334")),
+                                 xaxis=dict(range=x_range, gridcolor="#223", zerolinecolor="#334", tickcolor="#334"),
+                                 yaxis=dict(range=yz_range, gridcolor="#223", zerolinecolor="#334", tickcolor="#334"),
+                                 zaxis=dict(range=yz_range, gridcolor="#223", zerolinecolor="#334", tickcolor="#334")),
                       margin=dict(l=0, r=0, t=40, b=0))
     return fig
 
