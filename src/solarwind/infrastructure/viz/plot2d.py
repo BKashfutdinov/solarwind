@@ -1,16 +1,24 @@
-"""2D X–Z / X–Y slices (matplotlib)."""
+"""2D X-Z / X-Y slices (matplotlib), from domain Shue/Fairfield contours only.
+
+No scene payload / web serialization: contours are computed directly
+from ``domain.models.external`` so 2D rendering is decoupled from
+``application.scene_builder`` and ``interfaces.web``.
+"""
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from solarwind.domain.models.fields import subsolar_magnetopause_re
+from solarwind.domain.models.external import shue_magnetopause_radius, bow_shock_radius, subsolar_magnetopause_re
 
-def plot_slice(p_dyn=2.0, bz=0.0, out="slice.png"):
-    r_mp = subsolar_magnetopause_re(p_dyn, bz)
+def plot_slice(p_dyn=2.0, bz=0.0, out="slice.png", axis="z"):
     import numpy as np
     theta = np.linspace(0, 2*np.pi, 200)
-    x = r_mp * np.cos(theta); z = r_mp * np.sin(theta)
+    r_mp = subsolar_magnetopause_re(p_dyn, bz)
+    mp_r = [shue_magnetopause_radius(float(a), p_dyn, bz) for a in theta]
+    bs_r = [bow_shock_radius(float(a), p_dyn, bz) for a in theta]
     plt.figure(figsize=(6, 6))
-    plt.plot(x, z, label=f"Magnetopause R_mp={r_mp:.2f} R_E")
+    plt.plot([r*float(np.cos(a)) for r, a in zip(mp_r, theta)], [r*float(np.sin(a)) for r, a in zip(mp_r, theta)], label="Magnetopause")
+    plt.plot([r*float(np.cos(a)) for r, a in zip(bs_r, theta)], [r*float(np.sin(a)) for r, a in zip(bs_r, theta)], label="Bow shock", linestyle="--")
+    plt.plot([1.0], [0.0], "o", label="Earth")
     plt.plot([6.6], [0.0], "o", label="GEO point (6.6, 0)")
-    plt.xlabel("X (R_E)"); plt.ylabel("Z (R_E)"); plt.legend(); plt.axis("equal")
+    plt.xlabel("X (R_E)"); plt.ylabel(f"{axis.upper()} (R_E)"); plt.legend(); plt.axis("equal")
     plt.savefig(out); print(f"saved {out}")

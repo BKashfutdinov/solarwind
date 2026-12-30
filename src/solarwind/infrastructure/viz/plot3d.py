@@ -13,7 +13,10 @@ from solarwind.infrastructure.ingest.swpc import fetch_latest_valid  # noqa: F40
 
 
 def _build_figure_from_scene(scene):
-    """Single scene path: build Plotly figure from a build_scene dict."""
+    """Build Plotly figure from a serialized dict or typed Scene (serialized here)."""
+    if not isinstance(scene, dict):
+        from solarwind.interfaces.web.schemas import serialize_scene
+        scene = serialize_scene(scene)
     import plotly.graph_objects as go
     fig = go.Figure()
     def surf(name, colour, opacity):
