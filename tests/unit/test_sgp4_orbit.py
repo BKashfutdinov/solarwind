@@ -190,3 +190,22 @@ def test_coordinate_helpers_live_in_coords_gsm_not_sgp4_orbit():
         assert fn.__module__ == "solarwind.domain.coords.time_frames"
         assert inspect.getsourcefile(fn).endswith("domain/coords/time_frames.py")
         assert getattr(gsm_mod, name) is fn  # re-exported from gsm
+
+def test_orbit_track_uses_typed_drivers_for_r_mp():
+    from solarwind.application.scene_builder import orbit_track
+    from solarwind.domain.types import Drivers
+    from solarwind.domain.models.fields import dynamic_pressure_npa, subsolar_magnetopause_re
+    nominal = Drivers(n_cm3=5.0, v_kms=400.0, bz=0.0)
+    strong = Drivers(n_cm3=50.0, v_kms=800.0, bz=0.0)
+    # r_mp derived from drivers when not passed explicitly
+    assert orbit_track(drivers=nominal, window_min=2, step_min=2)[0].r_mp \
+        == pytest.approx(subsolar_magnetopause_re(dynamic_pressure_npa(5.0, 400.0), 0.0))
+    assert orbit_track(drivers=strong, window_min=2, step_min=2)[0].r_mp \
+        == pytest.approx(subsolar_magnetopause_re(dynamic_pressure_npa(50.0, 800.0), 0.0))
+    assert orbit_track(drivers=strong, window_min=2, step_min=2)[0].r_mp \
+        < orbit_track(drivers=nominal, window_min=2, step_min=2)[0].r_mp
+    # dict input is normalised to typed Drivers, same result
+    assert orbit_track(drivers=nominal.as_dict(), window_min=2, step_min=2)[0].r_mp \
+        == pytest.approx(orbit_track(drivers=nominal, window_min=2, step_min=2)[0].r_mp)
+    # explicit r_mp still wins
+    assert orbit_track(drivers=strong, r_mp=9.0, window_min=2, step_min=2)[0].r_mp == 9.0
