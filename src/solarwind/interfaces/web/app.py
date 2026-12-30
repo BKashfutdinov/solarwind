@@ -186,8 +186,9 @@ footer{{padding:4px 12px calc(4px + env(safe-area-inset-bottom, 0px));color:#9ab
 <option value="3d">3D</option><option value="xz" selected>X-Z</option><option value="xy">X-Y</option><option value="yz">Y-Z</option></select>
 </div>
 <svg id="slice2d" viewBox="0 0 900 360" preserveAspectRatio="xMidYMid meet">
+<defs><marker id="tail-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#ff8c1a"/></marker></defs>
 <g id="slice-xz-g">
-{poly(sl_xz.get('bow_shock', {}), 'z', 'rgba(79,195,247,0.18)')}{poly(sl_xz.get('magnetopause', {}), 'z', 'rgba(47,214,126,0.18)')}<rect x="{450.0-20*scale2d:.1f}" y="{180.0-scale2d:.1f}" width="{12*scale2d:.1f}" height="{2*scale2d:.1f}" fill="rgba(255,90,90,0.25)"/>
+{poly(sl_xz.get('bow_shock', {}), 'z', 'rgba(79,195,247,0.18)')}{poly(sl_xz.get('magnetopause', {}), 'z', 'rgba(47,214,126,0.18)')}<g><rect x="{450.0-20*scale2d:.1f}" y="{180.0-scale2d:.1f}" width="{12*scale2d:.1f}" height="{2*scale2d:.1f}" fill="rgba(255,90,90,0.55)" stroke="#ff5a5a" stroke-width="1.5" stroke-dasharray="5 3"/><line x1="{450.0-20*scale2d:.1f}" y1="180" x2="{450.0-8*scale2d:.1f}" y2="180" stroke="#ff5a5a" stroke-width="2"/><line x1="{450.0-8*scale2d:.1f}" y1="180" x2="{450.0-20*scale2d:.1f}" y2="180" stroke="#ff8c1a" stroke-width="2" marker-end="url(#tail-arrow)"/><text x="{450.0-20*scale2d:.1f}" y="{180.0-1.6*scale2d:.1f}" fill="#ff8c1a">tail toward -X</text></g>
 {belt_circles('z')}
 <polyline points="{_svg_path(pts(sl_xz.get('magnetopause', {}), 'z'), scale=scale2d)}" fill="none" stroke="#ff8c1a" stroke-width="2"/>
 <polyline points="{_svg_path(pts(sl_xz.get('bow_shock', {}), 'z'), scale=scale2d)}" fill="none" stroke="#2fd67e" stroke-width="1.5" stroke-dasharray="4 3"/>
@@ -195,7 +196,7 @@ footer{{padding:4px 12px calc(4px + env(safe-area-inset-bottom, 0px));color:#9ab
 <text x="8" y="14" fill="#8fd7ff">+Z North</text><text x="880" y="14" text-anchor="end" fill="#8fd7ff">+X Sun</text>
 </g>
 <g id="slice-xy-g" style="display:none">
-{poly(sl_xy.get('bow_shock', {}), 'y', 'rgba(79,195,247,0.18)')}{poly(sl_xy.get('magnetopause', {}), 'y', 'rgba(47,214,126,0.18)')}<rect x="{450.0-20*scale2d:.1f}" y="{180.0-scale2d:.1f}" width="{12*scale2d:.1f}" height="{2*scale2d:.1f}" fill="rgba(255,90,90,0.25)"/>
+{poly(sl_xy.get('bow_shock', {}), 'y', 'rgba(79,195,247,0.18)')}{poly(sl_xy.get('magnetopause', {}), 'y', 'rgba(47,214,126,0.18)')}<g><rect x="{450.0-20*scale2d:.1f}" y="{180.0-scale2d:.1f}" width="{12*scale2d:.1f}" height="{2*scale2d:.1f}" fill="rgba(255,90,90,0.55)" stroke="#ff5a5a" stroke-width="1.5" stroke-dasharray="5 3"/><line x1="{450.0-20*scale2d:.1f}" y1="180" x2="{450.0-8*scale2d:.1f}" y2="180" stroke="#ff5a5a" stroke-width="2"/><line x1="{450.0-8*scale2d:.1f}" y1="180" x2="{450.0-20*scale2d:.1f}" y2="180" stroke="#ff8c1a" stroke-width="2" marker-end="url(#tail-arrow)"/><text x="{450.0-20*scale2d:.1f}" y="{180.0-1.6*scale2d:.1f}" fill="#ff8c1a">tail toward -X</text></g>
 {belt_circles('y')}
 <polyline points="{_svg_path(pts(sl_xy.get('magnetopause', {}), 'y'), scale=scale2d)}" fill="none" stroke="#ff8c1a" stroke-width="2"/>
 <polyline points="{_svg_path(pts(sl_xy.get('bow_shock', {}), 'y'), scale=scale2d)}" fill="none" stroke="#2fd67e" stroke-width="1.5" stroke-dasharray="4 3"/>

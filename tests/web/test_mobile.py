@@ -57,3 +57,18 @@ def test_footer_safe_area_and_no_duplicate_rm_p(client, monkeypatch):
     assert "current R_mp" not in footer and "R_mp = 10.0" not in footer
     # header still has R_mp metric
     assert '<b id="m-rmp">10.0</b>' in r.text
+
+def test_plasma_sheet_reads_as_tail_to_minus_x(client, monkeypatch):
+    monkeypatch.setattr(web, "build_scene", lambda *a, **k: {
+        "timestamp_utc": "2026-01-01T00:00:00+00:00", "live": True, "r_mp_re": 10.0,
+        "p_dyn_npa": 1.0, "bz_gsm_nt": 0.0, "dst_nt": 0.0, "tle_preset": "vanguard",
+        "window_min": 30, "drivers": {}, "field_lines": [], "field_line_meta": [],
+        "orbit": [{"time": "2026-01-01T00:00:00+00:00", "gsm_re": [1, 0, 0], "mlt": 12.0, "regime": "magnetosphere", "velocity_gsm_kms": [1, 0, 0]}],
+        "slice_xz": {"magnetopause": {"x": [10, -10], "z": [0, 0]}, "bow_shock": {"x": [13, -13], "z": [0, 0]}, "earth": {"x": [1], "z": [0]}}})
+    r = client.get("/")
+    # Strong opaque red, dashed outline (not faint/grey over green fill)
+    assert 'fill="rgba(255,90,90,0.55)"' in r.text and 'stroke="#ff5a5a"' in r.text
+    assert 'rgba(255,90,90,0.25)' not in r.text
+    # explicit tail direction: arrow from -8 to -20 and label
+    assert 'tail toward -X' in r.text and 'id="tail-arrow"' in r.text
+    assert r.text.count('tail toward -X') >= 2  # xz and xy planes
