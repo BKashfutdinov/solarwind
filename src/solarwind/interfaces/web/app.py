@@ -4,7 +4,7 @@ FastAPI (uvicorn) serving Plotly 3D HTML. Backend: ``application.scene_builder``
 (``infrastructure.viz.plot3d`` adds Plotly figures). Run: ``python -m solarwind.interfaces.web.app``
 (or: ``uvicorn solarwind.interfaces.web.app:app --host 0.0.0.0 --port 8003``).
 """
-import json, math, os
+import html, json, math, os
 from datetime import datetime as _dt
 
 from fastapi import FastAPI, Query, HTTPException
@@ -26,30 +26,63 @@ def drivers():
     d = fetch_drivers()
     return d.as_dict() if hasattr(d, 'as_dict') else dict(d)
 
-@app.get("/api/scene")
-def scene(n_lines: int = Query(8, ge=1, le=32),
-          tle_preset: str = Query("vanguard"),
-          window_minutes: int = Query(30, ge=30, le=7200),
-          window_hours: int | None = Query(None),
-          orbit_kind: str | None = Query(None)):
-    if tle_preset not in ORBIT_PRESETS:
-        raise HTTPException(status_code=422, detail=f"unknown orbit preset {tle_preset!r}; choices: {sorted(ORBIT_PRESETS)}")
-    kind = ORBIT_PRESETS[tle_preset][0]
-    if orbit_kind is not None and orbit_kind not in ("tle", "lunar_transfer"):
-        raise HTTPException(status_code=422, detail="orbit_kind must be 'tle' or 'lunar_transfer'")
-    if orbit_kind is not None and orbit_kind != kind:
-        raise HTTPException(status_code=422, detail=f"orbit_kind {orbit_kind!r} does not match preset {tle_preset!r} ({kind})")
+
+def _resolve_scene_params(tle_preset=None, orbit=None, window_minutes=None, window_min=None,
+                          window_hours=None, scale=None):
+    """Canonicalise aliases: orbit -> tle_preset, window_min -> window_minutes.
+
+    Returns (preset, window_minutes, window_hours, scale) or raises HTTPException.
+    Lunar windows are expressed as window_minutes 1440/4320/7200 (or window_hours
+    24/72/120, converted); TLE windows are WINDOW_MINUTES.
+    """
+    preset = tle_preset if tle_preset is not None else orbit
+    if preset is None:
+        preset = "vanguard"
+    if tle_preset is not None and orbit is not None and tle_preset != orbit:
+        raise HTTPException(status_code=422, detail="orbit and tle_preset disagree")
+    if preset not in ORBIT_PRESETS:
+        raise HTTPException(status_code=422, detail=f"unknown orbit preset {preset!r}; choices: {sorted(ORBIT_PRESETS)}")
+    if scale is not None and scale not in ("auto", "leo", "lunar"):
+        raise HTTPException(status_code=422, detail="scale must be one of ('auto', 'leo', 'lunar')")
+    if window_minutes is not None and window_min is not None and window_minutes != window_min:
+        raise HTTPException(status_code=422, detail="window_minutes and window_min disagree")
+    wm = window_minutes if window_minutes is not None else window_min
+    if window_hours is not None and wm is not None:
+        if window_hours not in LUNAR_WINDOW_HOURS or wm != window_hours * 60:
+            raise HTTPException(status_code=422, detail="window_hours and window_minutes disagree")
+    kind = ORBIT_PRESETS[preset][0]
     if kind == "lunar_transfer":
         if window_hours is not None:
             if window_hours not in LUNAR_WINDOW_HOURS:
                 raise HTTPException(status_code=422, detail=f"window_hours must be one of {LUNAR_WINDOW_HOURS}")
-            return serialize_scene(build_scene(drivers_provider=fetch_drivers, tle_preset=tle_preset, window_hours=window_hours, n_lines=n_lines))
-        if window_minutes not in (1440, 4320, 7200):
+            if wm is None: wm = window_hours * 60
+        if wm is not None and wm not in (1440, 4320, 7200):
             raise HTTPException(status_code=422, detail="lunar_transfer window_minutes must be one of (1440, 4320, 7200)")
-        return serialize_scene(build_scene(drivers_provider=fetch_drivers, tle_preset=tle_preset, window_min=window_minutes, n_lines=n_lines))
-    if window_minutes not in WINDOW_MINUTES:
-        raise HTTPException(status_code=422, detail=f"window_minutes must be one of {WINDOW_MINUTES}")
-    return serialize_scene(build_scene(drivers_provider=fetch_drivers, tle_preset=tle_preset, window_min=window_minutes, n_lines=n_lines))
+    else:
+        if window_hours is not None:
+            raise HTTPException(status_code=422, detail="window_hours only applies to lunar_transfer")
+        if wm is not None and wm not in WINDOW_MINUTES:
+            raise HTTPException(status_code=422, detail=f"window_minutes must be one of {WINDOW_MINUTES}")
+    return preset, (wm if wm is not None else (30 if kind == "tle" else 1440)), window_hours, scale
+
+@app.get("/api/scene")
+def scene(n_lines: int = Query(8, ge=1, le=32),
+          tle_preset: str | None = Query(None),
+          orbit: str | None = Query(None),
+          window_minutes: int | None = Query(None),
+          window_min: int | None = Query(None),
+          window_hours: int | None = Query(None),
+          orbit_kind: str | None = Query(None),
+          scale: str | None = Query(None)):
+    preset, wm, wh, _scale = _resolve_scene_params(tle_preset, orbit, window_minutes, window_min, window_hours, scale)
+    kind = ORBIT_PRESETS[preset][0]
+    if orbit_kind is not None and orbit_kind not in ("tle", "lunar_transfer"):
+        raise HTTPException(status_code=422, detail="orbit_kind must be 'tle' or 'lunar_transfer'")
+    if orbit_kind is not None and orbit_kind != kind:
+        raise HTTPException(status_code=422, detail=f"orbit_kind {orbit_kind!r} does not match preset {preset!r} ({kind})")
+    if kind == "lunar_transfer" and wh is not None:
+        return serialize_scene(build_scene(drivers_provider=fetch_drivers, tle_preset=preset, window_hours=wh, n_lines=n_lines))
+    return serialize_scene(build_scene(drivers_provider=fetch_drivers, tle_preset=preset, window_min=wm, n_lines=n_lines))
 
 def _fmt_timestamp_utc(ts):
     """ISO timestamp -> HH:MM:SS UTC (no microseconds)."""
@@ -104,6 +137,9 @@ def _cockpit_html(scene):
     scene_json = json.dumps(scene)
     now_p = orb[now_idx] if orb else {}
     initial_time = _fmt_timestamp_utc(now_p.get("time", scene.get("timestamp_utc", "")))
+    ephemeris_label = html.escape(str(scene.get("ephemeris_label") or scene.get("tle_preset") or "TLE"))
+    tle_disabled = " disabled" if scene.get("orbit_kind") == "lunar_transfer" else ""
+    tle_hint = '<span id="tle-hint">SGP4 not used for TLI</span>' if scene.get("orbit_kind") == "lunar_transfer" else ""
     def _disp(v, fmt):
         try: return fmt % float(v)
         except Exception: return str(v)
@@ -140,15 +176,13 @@ footer{{padding:4px 12px calc(4px + env(safe-area-inset-bottom, 0px));color:#9ab
   #slice2d{{height:55vh;min-height:360px}}
 }}
 </style></head><body>
-<header>
+<header title="L1 measurement point -> GSM calculation: Drivers measured at L1 (NOAA SWPC RTSW); boundaries and regimes computed in GSM relative to Earth centre using current R_mp.">
 <span class="badge {badge_cls}" id="badge">{badge}</span>
 <span class="metric" title="P_dyn exact: {scene.get('p_dyn_npa')} nPa">P_dyn <b id="m-pdyn">{pdisp}</b> nPa</span>
 <span class="metric" title="R_mp exact: {scene.get('r_mp_re')} R_E">R_mp <b id="m-rmp">{rmdisp}</b> R_E</span>
 <span class="metric" title="Bz exact: {scene.get('bz_gsm_nt')} nT">Bz <b id="m-bz">{bzdisp}</b> nT</span>
 <span class="metric" title="Dst exact: {scene.get('dst_nt', 0)} nT">Dst <b id="m-dst">{dtdisp}</b> nT</span>
-<span class="header-meta" style="display:flex;flex-direction:column;gap:4px;margin-right:12px">
-<span id="m-time" style="display:block">{_fmt_timestamp_utc(scene.get("timestamp_utc", ""))}</span>
-<span id="caption" style="display:block" title="Drivers measured at L1 (NOAA SWPC RTSW); boundaries and regimes computed in GSM relative to Earth centre using current R_mp.">L1 measurement point -&gt; GSM calculation</span></span>
+<span id="m-time" style="display:block" title="Drivers measured at L1 (NOAA SWPC RTSW); boundaries and regimes computed in GSM relative to Earth centre using current R_mp.">{_fmt_timestamp_utc(scene.get("timestamp_utc", ""))}</span>
 <label style="white-space:nowrap">Orbit <select id="orbit-selector" aria-label="Orbit selector">
 <option value="vanguard"{{" selected" if scene.get("tle_preset")=="vanguard" else ""}}>Vanguard-1 TLE</option>
 <option value="low_inclination"{{" selected" if scene.get("tle_preset")=="low_inclination" else ""}}>Low Inclination TLE</option>
@@ -165,14 +199,14 @@ footer{{padding:4px 12px calc(4px + env(safe-area-inset-bottom, 0px));color:#9ab
 <option value="auto" selected>Auto</option><option value="leo">LEO</option><option value="lunar">Lunar</option></select></label>
 <button id="btn-refresh">Refresh</button>
 </header>
-<div id="legend-row" aria-label="Legend"><span><span style="color:#ff8c1a">■</span> Magnetopause (orange)</span><span><span style="color:#2fd67e">■</span> Bow shock / open field lines (green, dashed)</span><span><span style="color:#ffd166">■</span> Radiation belts (yellow, dashed)</span><span><span style="color:#4fc3f7">■</span> Magnetosheath / solar wind</span></div>
+<span id="status" role="status" aria-live="polite"></span><div id="legend-row" aria-label="Legend"><span><span style="color:#ff8c1a">■</span> Magnetopause (orange)</span><span><span style="color:#2fd67e">■</span> Bow shock / open field lines (green, dashed)</span><span><span style="color:#ffd166">■</span> Radiation belts (yellow, dashed)</span><span><span style="color:#4fc3f7">■</span> Magnetosheath / solar wind</span></div>
 <main>
 <div id="scene-wrap">{fig_html}</div>
 <aside id="panel">
 <h3>REGIME</h3><div id="regime">—</div>
 <h3>MLT</h3><div id="mlt">—</div>
 <h3>ALT</h3><div id="alt">r_re = <span id="r-re">—</span> R_E &middot; alt_km &approx; <span id="alt-km">—</span> km</div>
-<h3>TLE</h3><label>Ephemeris: <select id="tle-control" aria-label="TLE control"{{" disabled" if scene.get("orbit_kind")=="lunar_transfer" else ""}}><option>{{scene.get("ephemeris_label") or scene.get("tle_preset") or "TLE"}}</option></select></label>{'<span id="tle-hint">SGP4 not used for TLI</span>' if scene.get("orbit_kind")=="lunar_transfer" else ''}
+<h3>TLE</h3><label>Ephemeris: <select id="tle-control" aria-label="TLE control"{tle_disabled}><option id="ephemeris-option">{ephemeris_label}</option></select></label>{tle_hint}
 <h3>LAYERS</h3><details id="layers-details"><summary>Layers</summary>
 <label><input type="checkbox" data-layer="earth" checked> Earth</label>
 <label><input type="checkbox" data-layer="magnetopause" checked> Magnetopause</label>
@@ -224,7 +258,7 @@ footer{{padding:4px 12px calc(4px + env(safe-area-inset-bottom, 0px));color:#9ab
 <input type="range" id="scrub" min="0" max="{max(len(orb)-1, 0)}" value="{now_idx}" step="1">
 <span id="current-time-regime">{initial_time} &middot; {now_p.get('regime', '')}</span>
 </div>
-<footer>Empirical model (IGRF n&lt;=4, Shue/Fairfield), not MHD. GSM: +X Sun, +Y Dusk, +Z North. Drivers from L1 (NOAA SWPC RTSW); boundaries/regimes computed in GSM relative to Earth centre.</footer>
+<footer>L1 measurement point -> GSM calculation. Empirical model (IGRF n&lt;=4, Shue/Fairfield), not MHD. GSM: +X Sun, +Y Dusk, +Z North. Drivers from L1 (NOAA SWPC RTSW); boundaries/regimes computed in GSM relative to Earth centre.</footer>
 <script type="application/json" id="scene-data">{scene_json}</script>
 <script>
 const scene=JSON.parse(document.getElementById('scene-data').textContent);
@@ -279,23 +313,33 @@ document.querySelectorAll('[data-layer]').forEach(cb=>cb.addEventListener('chang
  const match=(n)=>cb.dataset.layer==='field_line'?/field lines/i.test(n):cb.dataset.layer==='orbit'?n.startsWith('orbit'):cb.dataset.layer==='dipole'?n==='dipole_axis':n===cb.dataset.layer;
  const idxs=g.data.map((t,i)=>match(t.name)?i:-1).filter(i=>i>=0);
  if(idxs.length) Plotly.restyle(g,{{visible:cb.checked}},idxs);}}));
-async function refetch(params){{const r=await fetch('/api/scene?'+params); const d=await r.json();
+function syncControlsFromResponse(d){{const preset=d.tle_preset||'vanguard'; const kind=d.orbit_kind||(preset==='lunar_transfer'?'lunar_transfer':'tle');
+ const osel=document.getElementById('orbit-selector'); if(osel && [...osel.options].some(o=>o.value===preset)) osel.value=preset;
+ const wsel=document.getElementById('window-selector');
+ if(wsel && d.window_min!==undefined && d.window_min!==null){{ const want=kind==='lunar_transfer' ? String(d.window_min/60) : String(d.window_min);
+   const opts=[...wsel.options]; const idx=opts.findIndex(o=>o.value===want && ((kind==='lunar_transfer' && o.dataset.kind==='lunar') || (kind!=='lunar_transfer' && o.dataset.kind==='tle')));
+   if(idx>=0) wsel.selectedIndex=idx; }}
+ const sc=document.getElementById('scale-switch'); if(sc && [...sc.options].some(o=>o.value===(kind==='lunar_transfer'?'lunar':'auto'))) sc.value=kind==='lunar_transfer'?'lunar':'auto';
+ const tc=document.getElementById('tle-control'); if(tc) tc.disabled=(kind==='lunar_transfer');
+ const eo=document.getElementById('ephemeris-option'); if(eo) eo.textContent=d.ephemeris_label||preset||'TLE';}}
+async function refetch(params){{try{{const resp=await fetch('/api/scene?' +params); if(!resp.ok) throw new Error('HTTP '+resp.status); const d=await resp.json();
  scene=d; orb=d.orbit||[]; idx=0;
  document.getElementById('scene-data').textContent=JSON.stringify(d);
  document.getElementById('badge').textContent=d.live?'LIVE':'FALLBACK';
+ document.getElementById('ephemeris-option').textContent=d.ephemeris_label||d.tle_preset||'TLE';
  document.getElementById('m-pdyn').textContent=Number(d.p_dyn_npa).toFixed(2); document.getElementById('m-rmp').textContent=Number(d.r_mp_re).toFixed(1);
  document.getElementById('m-bz').textContent=(Number(d.bz_gsm_nt)>=0?'+':'')+Number(d.bz_gsm_nt).toFixed(1); document.getElementById('m-dst').textContent=Number(d.dst_nt||0).toFixed(1);
  document.querySelectorAll('.metric').forEach(el=>el.removeAttribute('title'));
  document.getElementById('m-time').textContent=fmtTime(d.timestamp_utc);
  const scrub=document.getElementById('scrub'); scrub.max=Math.max(orb.length-1,0); scrub.value=0;
  if(timer){{clearInterval(timer); timer=null;}}
- update(0);}}
+ syncControlsFromResponse(d); update(0);}}catch(e){{console.error('refetch failed',e); const st=document.getElementById('status'); if(st) st.textContent='Error: '+e.message;}}}}
 document.getElementById('btn-refresh').addEventListener('click',()=>refetch(currentParams()));
 function currentParams(){{const sel=document.getElementById('orbit-selector'); const preset=sel?sel.value:(scene.tle_preset||'vanguard');
  const kind=preset==='lunar_transfer'?'lunar_transfer':'tle';
  const wsel=document.getElementById('window-selector'); let w=wsel?wsel.value:String(scene.window_min||30);
- if(kind==='lunar_transfer'){{ if(!wsel||wsel.value==='30'||wsel.value==='120'||wsel.value==='360') w='24'; return 'tle_preset='+encodeURIComponent(preset)+'&window_hours='+w; }}
- return 'tle_preset='+encodeURIComponent(preset)+'&window_minutes='+w;}}
+ if(kind==='lunar_transfer'){{ if(!wsel||wsel.value==='30'||wsel.value==='120'||wsel.value==='360') w='1440'; else w=String(Number(wsel.value)*60); }}
+ const sc=document.getElementById('scale-switch'); const q='tle_preset='+encodeURIComponent(preset)+'&window_minutes='+w; return sc? q+'&scale='+encodeURIComponent(sc.value) : q;}}
 function syncWindowForOrbit(){{const sel=document.getElementById('orbit-selector'); const preset=sel?sel.value:(scene.tle_preset||'vanguard');
  const wsel=document.getElementById('window-selector');
  if(preset==='lunar_transfer'){{ if(wsel && ['30','120','360'].includes(wsel.value)) wsel.value='24'; }}
@@ -310,27 +354,18 @@ document.getElementById('scale-switch').addEventListener('change',e=>{{const g=g
  Plotly.relayout(g,{{'scene.xaxis.range':rng[0],'scene.yaxis.range':rng[1],'scene.zaxis.range':rng[1]}},0);}});
 const layersDetails=document.getElementById('layers-details'); if(layersDetails && window.matchMedia('(min-width: 901px)').matches) layersDetails.open=true;
 update(idx);
+(function initFromSearch(){{const q=new URLSearchParams(location.search); if(!q.has('orbit') && !q.has('tle_preset') && !q.has('window_minutes') && !q.has('window_min') && !q.has('window_hours') && !q.has('scale')) return;
+ const preset=q.get('orbit')||q.get('tle_preset')||'vanguard'; let wm=q.get('window_minutes')||q.get('window_min'); if(q.get('window_hours')) wm=String(Number(q.get('window_hours'))*60);
+ if(!wm) wm=preset==='lunar_transfer'?'1440':'30'; const sc=q.get('scale'); refetch('tle_preset='+encodeURIComponent(preset)+'&window_minutes='+encodeURIComponent(wm)+(sc?'&scale='+encodeURIComponent(sc):''));}})();
 </script></body></html>"""
 @app.get("/", response_class=HTMLResponse)
-def index(tle_preset: str = Query("vanguard"), window_minutes: int = Query(30, ge=30, le=7200),
-          window_hours: int | None = Query(None)):
-    if tle_preset not in ORBIT_PRESETS:
-        raise HTTPException(status_code=422, detail=f"unknown orbit preset {tle_preset!r}; choices: {sorted(ORBIT_PRESETS)}")
-    kind = ORBIT_PRESETS[tle_preset][0]
-    if kind == "lunar_transfer":
-        if window_hours is not None:
-            if window_hours not in LUNAR_WINDOW_HOURS:
-                raise HTTPException(status_code=422, detail=f"window_hours must be one of {LUNAR_WINDOW_HOURS}")
-            scene = serialize_scene(build_scene(drivers_provider=fetch_drivers, tle_preset=tle_preset, window_hours=window_hours))
-            return _cockpit_html(scene)
-        if window_minutes not in (1440, 4320, 7200):
-            raise HTTPException(status_code=422, detail="lunar_transfer window_minutes must be one of (1440, 4320, 7200)")
-        scene = serialize_scene(build_scene(drivers_provider=fetch_drivers, tle_preset=tle_preset, window_min=window_minutes))
-        return _cockpit_html(scene)
-    if window_minutes not in WINDOW_MINUTES:
-        raise HTTPException(status_code=422, detail=f"window_minutes must be one of {WINDOW_MINUTES}")
-    scene = serialize_scene(build_scene(drivers_provider=fetch_drivers, tle_preset=tle_preset, window_min=window_minutes))
-    return _cockpit_html(scene)
+def index(tle_preset: str | None = Query(None), orbit: str | None = Query(None),
+          window_minutes: int | None = Query(None), window_min: int | None = Query(None),
+          window_hours: int | None = Query(None), scale: str | None = Query(None)):
+    preset, wm, wh, _scale = _resolve_scene_params(tle_preset, orbit, window_minutes, window_min, window_hours, scale)
+    if ORBIT_PRESETS[preset][0] == "lunar_transfer" and wh is not None:
+        return _cockpit_html(serialize_scene(build_scene(drivers_provider=fetch_drivers, tle_preset=preset, window_hours=wh)))
+    return _cockpit_html(serialize_scene(build_scene(drivers_provider=fetch_drivers, tle_preset=preset, window_min=wm)))
 
 if __name__ == "__main__":
     import uvicorn

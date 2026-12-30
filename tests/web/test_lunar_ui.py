@@ -27,7 +27,8 @@ def test_lunar_html_controls(client, monkeypatch):
                    'id="window-selector"', 'id="timeline-label"']:
         assert needle in r.text
     # header separation: time and caption are separate spans in flex column container
-    assert r.text.count('id="m-time"') == 1 and r.text.count('id="caption"') == 1
+    assert r.text.count('id="m-time"') == 1 and r.text.count('id="caption"') == 0
+    assert 'title="L1 measurement point -> GSM calculation' in r.text
     assert '00:00:00 UTC' in r.text
 
 def test_lunar_figure_far_range_and_moon(client):
