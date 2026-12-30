@@ -217,12 +217,7 @@ def orbit_track(tle=DEFAULT_TLE, now=None, window_min=30, step_min=2, r_mp=None,
     out = []
     for i, p in enumerate(pts):
         x, y, z = p.gsm_re
-        if i == 0 and len(pts) > 1:
-            dt_s = (pts[1].time - p.time).total_seconds(); d = tuple((pts[1].gsm_re[k]-p.gsm_re[k])*6378.135/dt_s for k in range(3))
-        elif i == len(pts)-1 and len(pts) > 1:
-            dt_s = (p.time - pts[i-1].time).total_seconds(); d = tuple((p.gsm_re[k]-pts[i-1].gsm_re[k])*6378.135/dt_s for k in range(3))
-        else:
-            d = tuple(p.velocity_gsm_kms[k] for k in range(3))
+        d = tuple(p.velocity_gsm_kms[k] for k in range(3))
         r = math.sqrt(x*x+y*y+z*z)
         out.append(OrbitPointView(time=p.time, gsm_re=(x, y, z), mlt=mlt_from_gsm(x, y),
                     regime=p.regime, r_mp=p.r_mp_re, r_re=r, alt_re=r-1.0,

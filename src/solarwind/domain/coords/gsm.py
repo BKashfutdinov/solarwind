@@ -2,7 +2,7 @@
 
 __all__ = ["RE_KM", "magnitude", "classify_orbit_point", "gmst_deg",
            "eci_to_ecef", "sun_position_eci", "gsm_basis", "ecef_to_gsm",
-           "eci_to_gsm", "eci_velocity_to_gsm", "ecef_velocity_to_gsm"]
+           "eci_to_gsm", "eci_velocity_to_gsm", "ecef_velocity_to_gsm", "velocity_gsm"]
 import math
 
 from solarwind.domain.coords.time_frames import gmst_deg, sun_position_eci
@@ -98,3 +98,26 @@ def eci_velocity_to_gsm(vel_km_s, dt):
     This is NOT a finite difference of GSM positions.
     """
     return ecef_velocity_to_gsm(eci_to_ecef(vel_km_s, dt), dt)
+
+
+# Earth rotation rate (rad/s), sidereal day.
+EARTH_OMEGA_RAD_S = 2 * math.pi / 86164.0905
+
+def velocity_gsm(eci_pos_km, eci_vel_km_s, dt):
+    """Pure GSM velocity (km/s) from ECI state.
+
+    Rotation including omega x r: ECI velocity is inertial; ECEF
+    velocity = v_ECI_rotated - omega x r (in km/s), where
+    v_ECI_rotated is the GMST rotation of the ECI velocity vector
+    (same rotation as positions). Then project onto GSM basis.
+    """
+    theta = math.radians(gmst_deg(dt))
+    c, s = math.cos(theta), math.sin(theta)
+    x, y, z = eci_pos_km
+    rx, ry, rz = (c * x + s * y, -s * x + c * y, z)
+    vx, vy, vz = eci_vel_km_s
+    vrot = (c * vx + s * vy, -s * vx + c * vy, vz)
+    omega = (0.0, 0.0, EARTH_OMEGA_RAD_S)
+    omega_x_r = _cross(omega, (rx, ry, rz))
+    ecef_vel = tuple(vrot[i] - omega_x_r[i] for i in range(3))
+    return ecef_velocity_to_gsm(ecef_vel, dt)
