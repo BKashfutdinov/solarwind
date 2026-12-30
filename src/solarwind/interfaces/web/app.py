@@ -191,7 +191,7 @@ main{{display:flex;gap:10px;padding:8px 10px;height:64vh}}
 #scene-wrap{{flex:0 0 58%;min-height:0}}
 #panel{{flex:0 0 42%;border:1px solid #223;background:#0a1220;padding:8px;overflow:auto}}
 #panel h3{{margin:5px 0}} label{{display:block;margin:3px 0;font-size:13px}} #regime,#mlt,#alt,#tle-hint{{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}} #regime,#mlt,#alt{{white-space:nowrap}} #alt{{white-space:nowrap}}
-#slice-wrap{{border-top:1px solid #223;padding:4px 0}}
+#slice-wrap{{border-top:1px solid #223;padding:4px 0}} #slice-note{{font-size:12px;line-height:1.4;max-width:100%;overflow-wrap:break-word;white-space:normal}}
 #slice-wrap .slice-head{{display:flex;gap:8px;align-items:center;font-size:13px;margin:4px 0}}
 #slice2d{{width:100%;height:34vh;background:#05070d;border:1px solid #223}}
 #timeline{{display:flex;gap:10px;align-items:center;padding:6px 12px;border-top:1px solid #223;font-size:13px}}
@@ -260,7 +260,7 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 <polyline points="{_svg_path(pts(sl_xz.get('magnetopause', {}), 'z'), scale=scale2d)}" fill="none" stroke="#ff8c1a" stroke-width="2"/>
 <polyline points="{_svg_path(pts(sl_xz.get('bow_shock', {}), 'z'), scale=scale2d)}" fill="none" stroke="#2fd67e" stroke-width="1.5" stroke-dasharray="4 3"/>
 <circle cx="450" cy="180" r="{scale2d:.1f}" fill="rgba(30,100,180,0.5)" stroke="#8fd7ff"/>
-<text x="8" y="14" fill="#8fd7ff">+Z North</text><text x="880" y="14" text-anchor="end" fill="#8fd7ff">+X Sun</text>
+<text x="20" y="20" fill="#8fd7ff">+Z North</text><text x="860" y="20" text-anchor="end" fill="#8fd7ff">+X Sun</text>
 </g>
 <g id="slice-xy-g" style="display:none">
 {poly(sl_xy.get('bow_shock', {}), 'y', 'rgba(79,195,247,0.18)')}{poly(sl_xy.get('magnetopause', {}), 'y', 'rgba(47,214,126,0.18)')}<g><rect x="{450.0-20*scale2d:.1f}" y="{180.0-scale2d:.1f}" width="{12*scale2d:.1f}" height="{2*scale2d:.1f}" fill="rgba(255,90,90,0.55)" stroke="#ff5a5a" stroke-width="1.5" stroke-dasharray="5 3"/><line x1="{450.0-20*scale2d:.1f}" y1="180" x2="{450.0-8*scale2d:.1f}" y2="180" stroke="#ff5a5a" stroke-width="2"/><line x1="{450.0-8*scale2d:.1f}" y1="180" x2="{450.0-20*scale2d:.1f}" y2="180" stroke="#ff8c1a" stroke-width="2" marker-end="url(#tail-arrow)"/><text x="{450.0-20*scale2d:.1f}" y="{180.0-1.6*scale2d:.1f}" fill="#ff8c1a">tail toward -X</text></g>
@@ -268,18 +268,18 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 <polyline points="{_svg_path(pts(sl_xy.get('magnetopause', {}), 'y'), scale=scale2d)}" fill="none" stroke="#ff8c1a" stroke-width="2"/>
 <polyline points="{_svg_path(pts(sl_xy.get('bow_shock', {}), 'y'), scale=scale2d)}" fill="none" stroke="#2fd67e" stroke-width="1.5" stroke-dasharray="4 3"/>
 <circle cx="450" cy="180" r="{scale2d:.1f}" fill="rgba(30,100,180,0.5)" stroke="#8fd7ff"/>
-<text x="8" y="355" fill="#8fd7ff">+Y Dusk</text><text x="880" y="14" text-anchor="end" fill="#8fd7ff">+X Sun</text>
+<text x="20" y="340" fill="#8fd7ff">+Y Dusk</text><text x="860" y="20" text-anchor="end" fill="#8fd7ff">+X Sun</text>
 </g>
 <g id="slice-yz-g" style="display:none">
 {poly({'x': sl_yz.get('bow_shock', {}).get('y', []), 'z': sl_yz.get('bow_shock', {}).get('z', [])}, 'z', 'rgba(79,195,247,0.18)')}{poly({'x': sl_yz.get('magnetopause', {}).get('y', []), 'z': sl_yz.get('magnetopause', {}).get('z', [])}, 'z', 'rgba(47,214,126,0.18)')}{belt_circles('z')}
 <polyline points="{_svg_path(list(zip(sl_yz.get("magnetopause", {}).get("y", []), sl_yz.get("magnetopause", {}).get("z", []))), scale=scale2d)}" fill="none" stroke="#ff8c1a" stroke-width="2"/>
 <polyline points="{_svg_path(list(zip(sl_yz.get("bow_shock", {}).get("y", []), sl_yz.get("bow_shock", {}).get("z", []))), scale=scale2d)}" fill="none" stroke="#2fd67e" stroke-width="1.5" stroke-dasharray="4 3"/>
 <circle cx="450" cy="180" r="{scale2d:.1f}" fill="rgba(30,100,180,0.5)" stroke="#8fd7ff"/>
-<text x="8" y="14" fill="#8fd7ff">+Z North</text><text x="880" y="14" text-anchor="end" fill="#8fd7ff">+Y Dusk</text>
+<text x="20" y="20" fill="#8fd7ff">+Z North</text><text x="860" y="20" text-anchor="end" fill="#8fd7ff">+Y Dusk</text>
 </g>
 <line id="vel2d" x1="450" y1="180" x2="450" y2="180" stroke="#ff5a5a" stroke-width="2"/>
 <circle id="sat2d" cx="450" cy="180" r="5" fill="#ff5a5a"/>
-</svg><div id="slice-note">Zones (light fill, schematic): magnetosphere (green fill) inside orange magnetopause; magnetosheath between orange magnetopause and green dashed bow shock; tail/plasma-sheet band (red) at x &minus;20&ndash;&minus;8 R_E; radiation belts (yellow dashed rings, schematic radii 1.5&ndash;4.5 R_E). Axes: X-Z plane: +X Sun (Sun direction), +Z North; X-Y plane: +X Sun, +Y Dusk; Y-Z plane: +Y Dusk, +Z North.</div>
+</svg><div id="slice-note">Zones: magnetosphere (green, inside orange magnetopause); magnetosheath (orange to green dashed bow shock); tail band (red); belts (yellow dashed). +X Sun, +Y Dusk, +Z North.</div>
 </div>
 <div id="scale-bar" style="margin:4px 0;font-size:12px;color:#8fd7ff" title="Scale bar: 10 R_E in GSM (Earth-centre origin)"><span style="display:inline-block;width:{10*scale2d:.0f}px;border-bottom:2px solid #8fd7ff;border-left:1px solid #8fd7ff;border-right:1px solid #8fd7ff"></span> 10 R_E
 </aside>
