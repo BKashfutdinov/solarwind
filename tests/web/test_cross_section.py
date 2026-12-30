@@ -23,5 +23,6 @@ def test_cross_section_explicit_drivers(client):
     assert r.status_code == 200 and r.json()["plane"] == "xy"
 
 def test_cross_section_bad_plane(client):
-    assert client.get("/api/cross-section?plane=yz").status_code == 422
+    assert client.get("/api/cross-section?plane=yz").status_code == 200
+    assert client.get("/api/cross-section?plane=qq").status_code == 422
     assert client.get("/api/cross-section?plane=xz&p_dyn=0").status_code == 422

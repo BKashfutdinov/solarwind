@@ -56,8 +56,8 @@ def cross_section(plane: str = Query("xz"),
                   p_dyn: float | None = Query(None),
                   bz_nt: float | None = Query(None),
                   n_lines: int = Query(8, ge=1, le=32)):
-    if plane not in ("xz", "xy"):
-        raise HTTPException(status_code=422, detail="plane must be 'xz' or 'xy'")
+    if plane not in ("xz", "xy", "yz"):
+        raise HTTPException(status_code=422, detail="plane must be one of 'xz', 'xy', 'yz'")
     try:
         if p_dyn is None and bz_nt is None:
             return build_cross_section(plane, drivers=fetch_drivers(), n_lines=n_lines)
@@ -67,7 +67,7 @@ def cross_section(plane: str = Query("xz"),
 
 def _cockpit_html(scene):
     fig_html = build_figure_html(scene)
-    sl_xz = scene.get("slice_xz", {}); sl_xy = scene.get("slice_xy", {})
+    sl_xz = scene.get("slice_xz", {}); sl_xy = scene.get("slice_xy", {}); sl_yz = scene.get("slice_yz", {})
     r_mp = scene.get("r_mp_re") or 10.0
     scale2d = 170.0 / max(2.2 * r_mp, 15.0)
     def pts(d, axis):
@@ -144,7 +144,12 @@ footer{{padding:4px 12px;color:#9ab;font-size:12px}}
 <circle cx="450" cy="180" r="{scale2d:.1f}" fill="rgba(30,100,180,0.5)" stroke="#8fd7ff"/>
 <text x="8" y="14" fill="#8fd7ff">+X Sun</text><text x="8" y="355" fill="#8fd7ff">+Y Dusk</text>
 </g>
-<g id="slice-yz-g" style="display:none"></g>
+<g id="slice-yz-g" style="display:none">
+<polyline points="{_svg_path(list(zip(sl_yz.get("magnetopause", {}).get("y", []), sl_yz.get("magnetopause", {}).get("z", []))), scale=scale2d)}" fill="none" stroke="#ff8c1a" stroke-width="2"/>
+<polyline points="{_svg_path(list(zip(sl_yz.get("bow_shock", {}).get("y", []), sl_yz.get("bow_shock", {}).get("z", []))), scale=scale2d)}" fill="none" stroke="#2fd67e" stroke-width="1.5" stroke-dasharray="4 3"/>
+<circle cx="450" cy="180" r="{scale2d:.1f}" fill="rgba(30,100,180,0.5)" stroke="#8fd7ff"/>
+<text x="8" y="14" fill="#8fd7ff">+Y Dusk</text><text x="8" y="355" fill="#8fd7ff">+Z North (X=0 terminator)</text>
+</g>
 <line id="vel2d" x1="450" y1="180" x2="450" y2="180" stroke="#ff5a5a" stroke-width="2"/>
 <circle id="sat2d" cx="450" cy="180" r="5" fill="#ff5a5a"/>
 </svg>

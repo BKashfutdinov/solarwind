@@ -26,6 +26,11 @@ def test_build_scene_new_fields():
     sl = s["slice_xz"]
     assert set(sl) >= {"magnetopause", "bow_shock", "earth"}
     assert set(s["slice_xy"]) >= {"magnetopause", "bow_shock", "earth"}
+    assert "slice_yz" in s and "y" in s["slice_yz"]["magnetopause"] and "z" in s["slice_yz"]["magnetopause"]
+    from solarwind.application.scene_builder import yz_regime
+    assert yz_regime(0.5, 0.0, 1.0, 0.0) == "inside_earth"
+    assert yz_regime(5.0, 0.0, 1.0, 0.0) == "magnetosphere"
+    assert yz_regime(30.0, 0.0, 1.0, 0.0) == "solar_wind"
     assert len(sl["magnetopause"]["x"]) == len(sl["magnetopause"]["z"]) == len(sl["bow_shock"]["x"])
     assert len(s["field_line_meta"]) == len(s["field_lines"])
     assert "color" in s["field_line_meta"][0]
