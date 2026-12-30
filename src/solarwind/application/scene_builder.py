@@ -326,12 +326,8 @@ def _long_orbit_track(kind, now, window_hours, step_hours, drivers, r_mp, preset
             marker = (L1_RE, 0.0, 0.0)
     elif kind in ("halo", "l1_halo", "l2_halo", "eml1_halo"):
         if kind == "halo":
-            if preset_name == "l1_halo":
-                pts = generate_halo_orbit(start, end=now+timedelta(hours=window_hours), step=timedelta(hours=step_hours), system="sun_earth", point="L1", r_mp_re=r_mp)
-                marker = libration_point_gsm(system="sun_earth", point="L1")
-            else:
-                pts = propagate_halo(start, end=now+timedelta(hours=window_hours), step=timedelta(hours=step_hours), r_mp_re=r_mp)
-                marker = (L1_RE, 0.0, 0.0)
+            pts = propagate_halo(start, end=now+timedelta(hours=window_hours), step=timedelta(hours=step_hours), r_mp_re=r_mp)
+            marker = libration_point_gsm(system="sun_earth", point="L1") if preset_name == "l1_halo" else (L1_RE, 0.0, 0.0)
         elif kind == "l1_halo":
             pts = generate_halo_orbit(start, end=now+timedelta(hours=window_hours), step=timedelta(hours=step_hours), system="sun_earth", point="L1", r_mp_re=r_mp)
             marker = libration_point_gsm(system="sun_earth", point="L1")
