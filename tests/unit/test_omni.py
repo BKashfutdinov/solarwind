@@ -180,3 +180,18 @@ def test_cache_migrates_legacy_single_pk(tmp_path):
     assert len(cache) == 1 and cache.query()[0].speed_km_s == 306.0
     cache.store([parse_hro_line(HRO_LINE.replace("2025 1 0 0", "2024 1 0 0"))])
     assert len(cache) == 2
+
+def test_cache_preserves_extra_sqlite_and_parquet(tmp_path):
+    cache = OmniCache(tmp_path / "omni.db")
+    cache.store([parse_omni2_line(OMNI2_LINE), parse_hro_line(HRO_LINE)])
+    rows = {r.resolution: r for r in cache.query()}
+    assert rows["hourly"].extra["bartels"] == 2596
+    assert math.isnan(rows["hourly"].extra["proton_flux_1mev"])
+    assert rows["1min"].extra["ae_nt"] == 413.0
+    assert rows["1min"].extra["id_imf"] == 51 and rows["1min"].extra["id_plasma"] == 99
+    pq = tmp_path / "omni.parquet"
+    cache.export_parquet(pq)
+    loaded = OmniCache.load_parquet(tmp_path / "loaded.db", pq)
+    rows2 = {r.resolution: r for r in loaded.query()}
+    assert rows2["hourly"].extra["bartels"] == 2596
+    assert rows2["1min"].extra["ae_nt"] == 413.0
