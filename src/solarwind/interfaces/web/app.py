@@ -177,6 +177,7 @@ def _cockpit_html(scene):
 html,body{{height:100vh;margin:0;overflow:hidden;overflow-x:hidden}}
 body{{background:#05070d;color:#d8e6f5;font-family:monospace}}
 header{{display:flex;gap:12px;align-items:center;padding:5px 12px;border-bottom:1px solid #223;background:#0a1220;font-size:13px}}
+.header-row-1,.header-row-2,.header-row-3{{display:flex;gap:12px;align-items:center}}
 .badge{{padding:3px 8px;border-radius:4px;font-weight:bold}} .live{{background:#1d7a3a}} .fallback{{background:#8a5a00}}
 .metric{{white-space:nowrap}} .metric b{{color:#8fd7ff}}
 button{{background:#16263a;color:#d8e6f5;border:1px solid #335;padding:4px 8px;cursor:pointer;font-size:12px}}
@@ -194,22 +195,24 @@ main{{display:flex;gap:10px;padding:8px 10px;height:64vh}}
 footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9ab;font-size:12px}}
 @media (max-width: 900px) {{
   html,body{{height:auto;overflow:auto;overflow-x:hidden}}
-  header{{flex-wrap:wrap}}
-  main{{flex-direction:column;height:auto}}
-  #scene-wrap{{flex:none;height:55vh;min-height:360px}}
-  #panel{{flex:none;width:100%;max-height:none}}
+  header{{flex-wrap:wrap;flex-direction:column;align-items:stretch;gap:6px}}
+  .header-row-1{{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}}
+  .header-row-2{{display:flex;flex-wrap:nowrap;gap:8px;overflow-x:auto;overflow-y:hidden;white-space:nowrap}}
+  .header-row-3{{display:flex;flex-wrap:wrap;gap:8px;align-items:center}}
+  main{{flex-direction:column;height:auto;padding:8px}}
+  #scene-wrap{{flex:none;height:52dvh;min-height:320px;max-height:460px;width:100%}}
+  #panel{{flex:none;width:100%;max-height:none;overflow:visible}}
   #panel label{{display:inline-block;margin:3px 8px 3px 0}}
-  #slice2d{{height:55vh;min-height:360px}}
+  #slice2d{{height:auto;min-height:320px;max-height:460px}}
+  #timeline{{flex-wrap:wrap}}
 }}
 </style></head><body>
-<header title="L1 measurement point -> GSM calculation: Drivers measured at L1 (NOAA SWPC RTSW); boundaries and regimes computed in GSM relative to Earth centre using current R_mp.">
-<span class="badge {badge_cls}" id="badge">{badge}</span>
-<span class="metric" title="P_dyn exact: {scene.get('p_dyn_npa')} nPa">P_dyn <b id="m-pdyn">{pdisp}</b> nPa</span>
-<span class="metric" title="R_mp exact: {scene.get('r_mp_re')} R_E">R_mp <b id="m-rmp">{rmdisp}</b> R_E</span>
-<span class="metric" title="Bz exact: {scene.get('bz_gsm_nt')} nT">Bz <b id="m-bz">{bzdisp}</b> nT</span>
-<span class="metric" title="Dst exact: {scene.get('dst_nt', 0)} nT">Dst <b id="m-dst">{dtdisp}</b> nT</span>
+<header title="L1 measurement point ->
+<div class="header-row-1"><span class="badge {badge_cls}" id="badge">{badge}</span>
 <span id="m-time" style="display:block" title="Drivers measured at L1 (NOAA SWPC RTSW); boundaries and regimes computed in GSM relative to Earth centre using current R_mp.">{_fmt_timestamp_utc(scene.get("timestamp_utc", ""))}</span>
-<label style="white-space:nowrap">Orbit <select id="orbit-selector" aria-label="Orbit selector">
+<button id="btn-refresh">Refresh</button></div>
+<div class="header-row-2" aria-label="Metrics"><span class="metric" title="P_dyn exact: {scene.get('p_dyn_npa')} nPa">P_dyn <b id="m-pdyn">{pdisp}</b> nPa</span><span class="metric" title="R_mp exact: {scene.get('r_mp_re')} R_E">R_mp <b id="m-rmp">{rmdisp}</b> R_E</span><span class="metric" title="Bz exact: {scene.get('bz_gsm_nt')} nT">Bz <b id="m-bz">{bzdisp}</b> nT</span><span class="metric" title="Dst exact: {scene.get('dst_nt', 0)} nT">Dst <b id="m-dst">{dtdisp}</b> nT</span></div>
+<div class="header-row-3"><label style="white-space:nowrap">Orbit <select id="orbit-selector" aria-label="Orbit selector">
 <option value="vanguard"{{" selected" if scene.get("tle_preset")=="vanguard" else ""}}>Vanguard-1 TLE</option>
 <option value="low_inclination"{{" selected" if scene.get("tle_preset")=="low_inclination" else ""}}>Low Inclination TLE</option>
 <option value="iss"{{" selected" if scene.get("tle_preset")=="iss" else ""}}>ISS/LEO ~420km TLE</option>
@@ -223,7 +226,7 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 <option value="7200" data-kind="lunar"{{" selected" if scene.get("window_min")==7200 else ""}}>120 h</option></select></label>
 <label style="white-space:nowrap">Scale <select id="scale-switch" aria-label="Scale switch">
 <option value="auto" selected>Auto</option><option value="leo">LEO</option><option value="lunar">Lunar</option></select></label>
-<button id="btn-refresh">Refresh</button>
+</div>
 </header>
 <span id="status" role="status" aria-live="polite"></span><div id="legend-row" aria-label="Legend"><span><span style="color:#ff8c1a">■</span> Magnetopause (orange)</span><span><span style="color:#2fd67e">■</span> Bow shock / open field lines (green, dashed)</span><span><span style="color:#ffd166">■</span> Radiation belts (yellow, dashed)</span><span><span style="color:#4fc3f7">■</span> Magnetosheath / solar wind</span></div>
 <main>
@@ -384,7 +387,7 @@ document.getElementById('scale-switch').addEventListener('change',e=>{{const g=g
  if(mode==='auto' && scene.orbit_kind==='lunar_transfer') rng=[[-75,25],[-65,65]];
  if(mode==='auto') rng=[[-25,16],[-16,16]];
  Plotly.relayout(g,{{'scene.xaxis.range':rng[0],'scene.yaxis.range':rng[1],'scene.zaxis.range':rng[1]}},0);}});
-const layersDetails=document.getElementById('layers-details'); if(layersDetails && window.matchMedia('(min-width: 901px)').matches) layersDetails.open=true;
+function resizePlot(){{const g=gd(); if(g&&window.Plotly&&window.Plotly.Plots) window.Plotly.Plots.resize(g);}} window.addEventListener('resize',resizePlot); window.addEventListener('orientationchange',resizePlot); const layersDetails=document.getElementById('layers-details'); if(layersDetails && window.matchMedia('(min-width: 901px)').matches) layersDetails.open=true;
 update(idx);
 (function initFromSearch(){{const q=new URLSearchParams(location.search); if(!q.has('orbit') && !q.has('tle_preset') && !q.has('window_minutes') && !q.has('window_min') && !q.has('window_hours') && !q.has('scale')) return;
  const preset=q.get('orbit')||q.get('tle_preset')||'vanguard'; let wm=q.get('window_minutes')||q.get('window_min'); if(q.get('window_hours')) wm=String(Number(q.get('window_hours'))*60);
