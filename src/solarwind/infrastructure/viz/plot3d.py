@@ -12,34 +12,8 @@ from solarwind.application.scene_builder import (  # noqa: F401
 from solarwind.infrastructure.ingest.swpc import fetch_latest_valid  # noqa: F401
 
 
-def build_figure(drivers=None, **kw):
-    import plotly.graph_objects as go
-    scene = build_scene(drivers, **kw)
-    fig = go.Figure()
-    for name, colour, opacity in [("earth", "rgba(30,100,180,0.55)", 0.55),
-                                 ("magnetopause", "rgba(255,120,40,0.35)", 0.35),
-                                 ("bow_shock", "rgba(80,200,120,0.25)", 0.25)]:
-        x, y, z = scene[name]
-        fig.add_trace(go.Surface(x=x, y=y, z=z, colorscale=[[0, colour], [1, colour]],
-                                 opacity=opacity, showscale=False, name=name))
-    for i, line in enumerate(scene["field_lines"]):
-        fig.add_trace(go.Scatter3d(x=[p[0] for p in line], y=[p[1] for p in line], z=[p[2] for p in line],
-                                  mode="lines", name=f"field line {i}", line=dict(color="cyan", width=2)))
-    orb = scene["orbit"]
-    fig.add_trace(go.Scatter3d(x=[p["gsm"][0] for p in orb], y=[p["gsm"][1] for p in orb], z=[p["gsm"][2] for p in orb],
-                              mode="markers+lines", name="orbit (MLT annotated)",
-                              text=[f"MLT {p['mlt']:.1f}h {p['regime']}" for p in orb],
-                              marker=dict(size=4, color="yellow"), line=dict(color="yellow")))
-    fig.update_layout(title=f"Magnetopause / bow shock — P_dyn={scene['p_dyn_npa']} nPa, R_mp={scene['r_mp_re']} R_E (live={scene['drivers'].get('live')})",
-                      scene=dict(xaxis_title="X GSM (R_E)", yaxis_title="Y GSM (R_E)", zaxis_title="Z GSM (R_E)",
-                                 aspectmode="data"), margin=dict(l=0, r=0, t=40, b=0))
-    return fig
-
-
-REGIME_COLORS = {"magnetosphere": "#2fd67e", "magnetotail_or_sheath": "#ff8c1a",
-                 "solar_wind": "#4fc3f7", "inside_earth": "#ff5a5a"}
-
-def build_figure_html(scene, include_plotlyjs="local"):
+def _build_figure_from_scene(scene):
+    """Single scene path: build Plotly figure from a build_scene dict."""
     import plotly.graph_objects as go
     fig = go.Figure()
     def surf(name, colour, opacity):
@@ -96,7 +70,6 @@ def build_figure_html(scene, include_plotlyjs="local"):
                                    y=[np_["gsm_re"][1], np_["gsm_re"][1] + v[1]*0.05],
                                    z=[np_["gsm_re"][2], np_["gsm_re"][2] + v[2]*0.05],
                                    mode="lines", name="velocity", line=dict(color="#ff5a5a", width=3)))
-    # bow-shock X-Z contour (y=0)
     bs = scene.get("slice_xz", {}).get("bow_shock", {})
     if bs.get("x"):
         fig.add_trace(go.Scatter3d(x=bs["x"], y=[0]*len(bs["x"]), z=bs["z"], mode="lines",
@@ -105,10 +78,19 @@ def build_figure_html(scene, include_plotlyjs="local"):
                       paper_bgcolor="#05070d", plot_bgcolor="#05070d",
                       scene=dict(xaxis_title="+X Sun", yaxis_title="+Y Dusk", zaxis_title="+Z North",
                                  aspectmode="data"), margin=dict(l=0, r=0, t=40, b=0))
-    try:
-        return fig.to_html(full_html=False, include_plotlyjs=include_plotlyjs)
-    except Exception:
-        return fig.to_html(full_html=False, include_plotlyjs="cdn")
+    return fig
+
+
+def build_figure(drivers=None, **kw):
+    """Backward-compatible: build_scene then the single scene path."""
+    return _build_figure_from_scene(build_scene(drivers, **kw))
+
+
+REGIME_COLORS = {"magnetosphere": "#2fd67e", "magnetotail_or_sheath": "#ff8c1a",
+                 "solar_wind": "#4fc3f7", "inside_earth": "#ff5a5a"}
+
+def build_figure_html(scene, include_plotlyjs="local"):
+    return _build_figure_from_scene(scene).to_html(full_html=False, include_plotlyjs=include_plotlyjs)
 
 
 if __name__ == "__main__":
