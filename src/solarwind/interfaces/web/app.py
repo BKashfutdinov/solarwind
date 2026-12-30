@@ -12,6 +12,7 @@ from solarwind.application.scene_builder import build_scene, WINDOW_MINUTES, tle
 from solarwind.infrastructure.ingest.drivers import fetch_drivers
 from solarwind.interfaces.web.schemas import serialize_scene
 from solarwind.infrastructure.viz.plot3d import build_figure_html
+from solarwind.infrastructure.viz.cross_section import build_cross_section
 
 app = FastAPI(title="Telemetry Cockpit", version="1.0")
 
@@ -48,6 +49,21 @@ def _fmt_timestamp_utc(ts):
 def _svg_path(points, scale=55, cx=450, cy=180, axis="z"):
     key = "z" if axis == "z" else "y"
     return " ".join(f"{cx + x*scale:.1f},{cy - v*scale:.1f}" for x, v in points)
+
+
+@app.get("/api/cross-section")
+def cross_section(plane: str = Query("xz"),
+                  p_dyn: float | None = Query(None),
+                  bz_nt: float | None = Query(None),
+                  n_lines: int = Query(8, ge=1, le=32)):
+    if plane not in ("xz", "xy"):
+        raise HTTPException(status_code=422, detail="plane must be 'xz' or 'xy'")
+    try:
+        if p_dyn is None and bz_nt is None:
+            return build_cross_section(plane, drivers=fetch_drivers(), n_lines=n_lines)
+        return build_cross_section(plane, p_dyn=p_dyn, bz_nt=bz_nt, n_lines=n_lines)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 def _cockpit_html(scene):
     fig_html = build_figure_html(scene)
@@ -194,6 +210,19 @@ document.getElementById('btn-refresh').addEventListener('click',()=>refetch('tle
 document.getElementById('btn-tle').addEventListener('click',()=>refetch('tle_preset='+(scene.tle_preset==='vanguard'?'low_inclination':'vanguard')+'&window_minutes='+(scene.window_min||30)));
 document.getElementById('btn-window').addEventListener('click',()=>{{const w=scene.window_min===30?120:(scene.window_min===120?360:30);
  refetch('tle_preset='+encodeURIComponent(scene.tle_preset||'vanguard')+'&window_minutes='+w);}});
+async function showCrossSection(plane){{ const r=await fetch('/api/cross-section?plane='+plane); const d=await r.json();
+ document.getElementById('cs-label').textContent=d.plane+'  R_mp='+d.r_mp_re+' R_E  P_dyn='+d.p_dyn_npa+' nPa';
+ const svg=document.getElementById('cs-svg'); const axis=d.plane==='xz'?'z':'y';
+ const pts=(c)=>c.x.map((x,i)=>`${{120+x*5.5}},${{120-c[axis][i]*5.5}}`).join(' ');
+ svg.innerHTML=`<polyline points="${{pts(d.magnetopause)}}" fill="none" stroke="#ff8c1a" stroke-width="2"/><polyline points="${{pts(d.bow_shock)}}" fill="none" stroke="#2fd67e" stroke-width="1.5" stroke-dasharray="4 3"/><circle cx="120" cy="120" r="5.5" fill="rgba(30,100,180,0.5)" stroke="#8fd7ff"/>`+
+ d.radiation_belts.map(b=>`<polyline points="${{pts(b)}}" fill="none" stroke="#ffd166" stroke-width="1" stroke-dasharray="3 3"/>`).join('')+
+ d.field_lines.map(l=>`<polyline points="${{pts(l)}}" fill="none" stroke="cyan" stroke-width="1"/>`).join('')+
+ `<text x="8" y="14" fill="#8fd7ff">+X Sun</text><text x="8" y="235" fill="#8fd7ff">+${{axis.toUpperCase()}} ${{d.plane==='xz'?'North':'Dusk'}}</text>`; }}
+document.getElementById('btn-plane-xz').addEventListener('click',()=>showCrossSection('xz'));
+document.getElementById('btn-plane-xy').addEventListener('click',()=>showCrossSection('xy'));
+document.getElementById('btn-plane-xz-2').addEventListener('click',()=>showCrossSection('xz'));
+document.getElementById('btn-plane-xy-2').addEventListener('click',()=>showCrossSection('xy'));
+showCrossSection('xz');
 update(idx);
 </script></body></html>"""
 @app.get("/", response_class=HTMLResponse)
