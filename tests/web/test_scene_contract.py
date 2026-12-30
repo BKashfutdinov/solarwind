@@ -29,3 +29,9 @@ def test_refetch_checks_resp_ok(client, monkeypatch):
     monkeypatch.setattr(web, "build_scene", lambda *a, **k: {"timestamp_utc": "2026-01-01T00:00:00+00:00", "live": True, "r_mp_re": 10.0, "p_dyn_npa": 1.0, "bz_gsm_nt": 0.0, "dst_nt": 0.0, "tle_preset": "vanguard", "window_min": 30, "drivers": {}, "field_lines": [], "field_line_meta": [], "orbit": [{"time": "2026-01-01T00:00:00+00:00", "gsm_re": [1, 0, 0], "mlt": 12.0, "regime": "magnetosphere", "velocity_gsm_kms": [1, 0, 0]}], "slice_xz": {"magnetopause": {"x": [10], "z": [0]}, "bow_shock": {"x": [13], "z": [0]}, "earth": {"x": [1], "z": [0]}}})
     r = client.get("/")
     assert "if(!resp.ok)" in r.text and "id=\"status\"" in r.text and "window_minutes" in r.text
+
+def test_sync_controls_from_response(client, monkeypatch):
+    monkeypatch.setattr(web, "build_scene", lambda *a, **k: {"timestamp_utc": "2026-01-01T00:00:00+00:00", "live": True, "r_mp_re": 10.0, "p_dyn_npa": 1.0, "bz_gsm_nt": 0.0, "dst_nt": 0.0, "tle_preset": "lunar_transfer", "orbit_kind": "lunar_transfer", "window_min": 1440, "drivers": {}, "field_lines": [], "field_line_meta": [], "orbit": [{"time": "2026-01-01T00:00:00+00:00", "gsm_re": [1, 0, 0], "mlt": 12.0, "regime": "magnetosphere", "velocity_gsm_kms": [1, 0, 0]}], "slice_xz": {"magnetopause": {"x": [10], "z": [0]}, "bow_shock": {"x": [13], "z": [0]}, "earth": {"x": [1], "z": [0]}}})
+    r = client.get("/?tle_preset=lunar_transfer&window_minutes=1440")
+    assert "syncControlsFromResponse" in r.text and "initFromSearch" in r.text
+    assert "osel.value=preset" in r.text and "tc.disabled" in r.text

@@ -315,6 +315,15 @@ document.querySelectorAll('[data-layer]').forEach(cb=>cb.addEventListener('chang
  const match=(n)=>cb.dataset.layer==='field_line'?/field lines/i.test(n):cb.dataset.layer==='orbit'?n.startsWith('orbit'):cb.dataset.layer==='dipole'?n==='dipole_axis':n===cb.dataset.layer;
  const idxs=g.data.map((t,i)=>match(t.name)?i:-1).filter(i=>i>=0);
  if(idxs.length) Plotly.restyle(g,{{visible:cb.checked}},idxs);}}));
+function syncControlsFromResponse(d){{const preset=d.tle_preset||'vanguard'; const kind=d.orbit_kind||(preset==='lunar_transfer'?'lunar_transfer':'tle');
+ const osel=document.getElementById('orbit-selector'); if(osel && [...osel.options].some(o=>o.value===preset)) osel.value=preset;
+ const wsel=document.getElementById('window-selector');
+ if(wsel && d.window_min!==undefined && d.window_min!==null){{ const want=kind==='lunar_transfer' ? String(d.window_min/60) : String(d.window_min);
+   const opts=[...wsel.options]; const idx=opts.findIndex(o=>o.value===want && ((kind==='lunar_transfer' && o.dataset.kind==='lunar') || (kind!=='lunar_transfer' && o.dataset.kind==='tle')));
+   if(idx>=0) wsel.selectedIndex=idx; }}
+ const sc=document.getElementById('scale-switch'); if(sc && [...sc.options].some(o=>o.value===(kind==='lunar_transfer'?'lunar':'auto'))) sc.value=kind==='lunar_transfer'?'lunar':'auto';
+ const tc=document.getElementById('tle-control'); if(tc) tc.disabled=(kind==='lunar_transfer');
+ const eo=document.getElementById('ephemeris-option'); if(eo) eo.textContent=d.ephemeris_label||preset||'TLE';}}
 async function refetch(params){{try{{const resp=await fetch('/api/scene?' +params); if(!resp.ok) throw new Error('HTTP '+resp.status); const d=await resp.json();
  scene=d; orb=d.orbit||[]; idx=0;
  document.getElementById('scene-data').textContent=JSON.stringify(d);
@@ -326,7 +335,7 @@ async function refetch(params){{try{{const resp=await fetch('/api/scene?' +param
  document.getElementById('m-time').textContent=fmtTime(d.timestamp_utc);
  const scrub=document.getElementById('scrub'); scrub.max=Math.max(orb.length-1,0); scrub.value=0;
  if(timer){{clearInterval(timer); timer=null;}}
- update(0);}}catch(e){{console.error('refetch failed',e); const st=document.getElementById('status'); if(st) st.textContent='Error: '+e.message;}}}}
+ syncControlsFromResponse(d); update(0);}}catch(e){{console.error('refetch failed',e); const st=document.getElementById('status'); if(st) st.textContent='Error: '+e.message;}}}}
 document.getElementById('btn-refresh').addEventListener('click',()=>refetch(currentParams()));
 function currentParams(){{const sel=document.getElementById('orbit-selector'); const preset=sel?sel.value:(scene.tle_preset||'vanguard');
  const kind=preset==='lunar_transfer'?'lunar_transfer':'tle';
@@ -347,6 +356,9 @@ document.getElementById('scale-switch').addEventListener('change',e=>{{const g=g
  Plotly.relayout(g,{{'scene.xaxis.range':rng[0],'scene.yaxis.range':rng[1],'scene.zaxis.range':rng[1]}},0);}});
 const layersDetails=document.getElementById('layers-details'); if(layersDetails && window.matchMedia('(min-width: 901px)').matches) layersDetails.open=true;
 update(idx);
+(function initFromSearch(){{const q=new URLSearchParams(location.search); if(!q.has('orbit') && !q.has('tle_preset') && !q.has('window_minutes') && !q.has('window_min') && !q.has('window_hours') && !q.has('scale')) return;
+ const preset=q.get('orbit')||q.get('tle_preset')||'vanguard'; let wm=q.get('window_minutes')||q.get('window_min'); if(q.get('window_hours')) wm=String(Number(q.get('window_hours'))*60);
+ if(!wm) wm=preset==='lunar_transfer'?'1440':'30'; const sc=q.get('scale'); refetch('tle_preset='+encodeURIComponent(preset)+'&window_minutes='+encodeURIComponent(wm)+(sc?'&scale='+encodeURIComponent(sc):''));}})();
 </script></body></html>"""
 @app.get("/", response_class=HTMLResponse)
 def index(tle_preset: str | None = Query(None), orbit: str | None = Query(None),
