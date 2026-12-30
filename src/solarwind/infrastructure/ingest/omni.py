@@ -360,17 +360,25 @@ class OmniCache:
             where.append("timestamp <= ?"); params.append(_iso(end))
         if resolution is not None:
             where.append("resolution = ?"); params.append(resolution)
-        q = "SELECT * FROM omni" + (
-            " WHERE " + " AND ".join(where) if where else "") + " ORDER BY timestamp"
+        # Explicit column list (not SELECT *): positional access would
+        # silently break if the schema gains a column.  Access rows by
+        # name via sqlite3.Row, so column order does not matter.
+        q = ("SELECT " + ", ".join(self._COLS) + " FROM omni" + (
+            " WHERE " + " AND ".join(where) if where else "") +
+            " ORDER BY timestamp")
         with self._conn() as conn:
             rows = conn.execute(q, params).fetchall()
         def _num(v): return math.nan if v is None else float(v)
         return [OmniRecord(
-            timestamp=datetime.fromisoformat(r[0]), resolution=r[1],
-            speed_km_s=_num(r[2]), density_cm3=_num(r[3]),
-            temperature_k=_num(r[4]), pressure_npa=_num(r[5]),
-            bx_gsm=_num(r[6]), by_gsm=_num(r[7]), bz_gsm=_num(r[8]),
-            b_mag=_num(r[9]), dst_nt=_num(r[10]), kp=_num(r[11]),
+            timestamp=datetime.fromisoformat(r["timestamp"]),
+            resolution=r["resolution"],
+            speed_km_s=_num(r["speed_km_s"]),
+            density_cm3=_num(r["density_cm3"]),
+            temperature_k=_num(r["temperature_k"]),
+            pressure_npa=_num(r["pressure_npa"]),
+            bx_gsm=_num(r["bx_gsm"]), by_gsm=_num(r["by_gsm"]),
+            bz_gsm=_num(r["bz_gsm"]), b_mag=_num(r["b_mag"]),
+            dst_nt=_num(r["dst_nt"]), kp=_num(r["kp"]),
             extra={}) for r in rows]
 
     def __len__(self):
