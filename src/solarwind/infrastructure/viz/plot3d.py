@@ -31,7 +31,7 @@ def _build_figure_from_scene(scene):
         m = meta[i] if i < len(meta) else {}
         fig.add_trace(go.Scatter3d(x=[p[0] for p in line], y=[p[1] for p in line], z=[p[2] for p in line],
                                    mode="lines", name=f"field_line_{i}",
-                                   line=dict(color=m.get("color", "cyan"), width=2, dash=m.get("dash", "solid"))))
+                                   line=dict(color=m.get("color", "cyan"), width=2, dash=m.get("dash", "solid")), showlegend=False))
     orb = scene.get("orbit", [])
     ts = scene.get("timestamp_utc", "")
     past = [p for p in orb if p["time"] <= ts]; future = [p for p in orb if p["time"] > ts]
@@ -50,7 +50,7 @@ def _build_figure_from_scene(scene):
             fig.add_trace(go.Scatter3d(x=[p["gsm_re"][0] for p in run], y=[p["gsm_re"][1] for p in run],
                                        z=[p["gsm_re"][2] for p in run], mode="lines",
                                        name=f"orbit_segment_{run[0]['regime']}",
-                                       line=dict(color=REGIME_COLORS.get(run[0]["regime"], "yellow"), width=3)))
+                                       line=dict(color=REGIME_COLORS.get(run[0]["regime"], "yellow"), width=3), showlegend=False))
     run = []
     for p in orb:
         if run and run[-1]["regime"] != p["regime"]:
@@ -74,10 +74,16 @@ def _build_figure_from_scene(scene):
     if bs.get("x"):
         fig.add_trace(go.Scatter3d(x=bs["x"], y=[0]*len(bs["x"]), z=bs["z"], mode="lines",
                                    name="bow_shock_contour", line=dict(color="#2fd67e", width=2)))
+    r_mp = scene.get('r_mp_re') or 10.0
+    rng = (-1.6 * r_mp, 1.6 * r_mp)
     fig.update_layout(title=f"Telemetry Cockpit — P_dyn={scene.get('p_dyn_npa')} nPa, R_mp={scene.get('r_mp_re')} R_E",
-                      paper_bgcolor="#05070d", plot_bgcolor="#05070d",
+                      showlegend=False, paper_bgcolor="#05070d", plot_bgcolor="#05070d",
                       scene=dict(xaxis_title="+X Sun", yaxis_title="+Y Dusk", zaxis_title="+Z North",
-                                 aspectmode="data"), margin=dict(l=0, r=0, t=40, b=0))
+                                 aspectmode="data", camera=dict(eye=dict(x=1.5, y=1.5, z=1.0)),
+                                 xaxis=dict(range=rng, gridcolor="#223", zerolinecolor="#334"),
+                                 yaxis=dict(range=rng, gridcolor="#223", zerolinecolor="#334"),
+                                 zaxis=dict(range=rng, gridcolor="#223", zerolinecolor="#334")),
+                      margin=dict(l=0, r=0, t=40, b=0))
     return fig
 
 
