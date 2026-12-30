@@ -131,3 +131,55 @@ class OrbitPoint:
     regime: str             # coords.gsm.classify_orbit_point(gsm_re, r_mp)
 
 
+
+@dataclass(frozen=True)
+class FieldLineMeta:
+    bz_nt: float
+    open: bool
+    color: str
+    dash: str
+
+@dataclass(frozen=True)
+class OrbitPointView:
+    time: datetime
+    gsm_re: tuple
+    mlt: float
+    regime: str
+    r_mp: float
+    r_re: float
+    alt_re: float
+    velocity_gsm_kms: tuple
+
+@dataclass(frozen=True)
+class Contour:
+    x: tuple
+    second: tuple  # y or z, depending on plane
+
+@dataclass(frozen=True)
+class Slice:
+    magnetopause: Contour
+    bow_shock: Contour
+    earth: Contour
+    p_dyn_npa: float
+    bz_gsm_nt: float
+
+@dataclass(frozen=True)
+class Scene:
+    timestamp_utc: datetime
+    live: bool
+    dst_nt: float
+    bz_gsm_nt: float
+    drivers: Drivers
+    p_dyn_npa: float
+    r_mp_re: float
+    earth: tuple  # (x,y,z) numpy arrays
+    magnetopause: tuple
+    bow_shock: tuple
+    field_lines: tuple  # tuple of tuples of (x,y,z)
+    field_line_meta: tuple  # FieldLineMeta
+    slice_xz: Slice
+    slice_xy: Slice
+    window_min: int
+    step_min: int
+    tle_preset: str
+    orbit: tuple  # OrbitPointView

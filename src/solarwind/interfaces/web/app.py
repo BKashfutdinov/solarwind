@@ -10,6 +10,7 @@ from fastapi import FastAPI, Query, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse
 from solarwind.application.scene_builder import build_scene, WINDOW_MINUTES, tle_for_preset
 from solarwind.infrastructure.ingest.drivers import fetch_drivers
+from solarwind.interfaces.web.schemas import serialize_scene
 from solarwind.infrastructure.viz.plot3d import build_figure_html
 
 app = FastAPI(title="Telemetry Cockpit", version="1.0")
@@ -33,7 +34,7 @@ def scene(n_lines: int = Query(8, ge=1, le=32),
         tle_for_preset(tle_preset)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return build_scene(tle_preset=tle_preset, window_min=window_minutes, n_lines=n_lines)
+    return serialize_scene(build_scene(tle_preset=tle_preset, window_min=window_minutes, n_lines=n_lines))
 
 def _fmt_timestamp_utc(ts):
     """ISO timestamp -> HH:MM:SS UTC (no microseconds)."""
@@ -148,13 +149,13 @@ function update(i){{ if(!orb.length) return; idx=Math.max(0,Math.min(orb.length-
  const p=orb[idx];
  document.getElementById('scrub').value=idx;
  document.getElementById('regime').textContent=p.regime;
- document.getElementById('mlt').textContent=(p.mlt_h!==undefined?p.mlt_h:p.mlt)+' h';
+ document.getElementById('mlt').textContent=(p.mlt!==undefined?p.mlt:p.mlt_h)+' h';
  document.getElementById('r-re').textContent=p.r_re;
  const altRe=p.alt_re!==undefined?p.alt_re:(p.r_re!==undefined?p.r_re-1:null);
  document.getElementById('alt-km').textContent=altRe!==null?Math.round(altRe*6378.135):'—';
  document.getElementById('current-time-regime').textContent=fmtTime(p.time)+' · '+p.regime;
  const g=gd(); if(g&&window.Plotly){{
-   let ii=findTrace('NOW'); if(ii>=0) Plotly.restyle(g,{{x:[p.gsm_re[0]],y:[p.gsm_re[1]],z:[p.gsm_re[2]],text:[p.time+' MLT '+p.mlt_h+' '+p.regime]}},[ii]);
+   let ii=findTrace('NOW'); if(ii>=0) Plotly.restyle(g,{{x:[p.gsm_re[0]],y:[p.gsm_re[1]],z:[p.gsm_re[2]],text:[p.time+' MLT '+(p.mlt!==undefined?p.mlt:p.mlt_h)+' '+p.regime]}},[ii]);
    let vi=findTrace('velocity'); if(vi>=0&&p.velocity_gsm_kms){{
      const v=p.velocity_gsm_kms, s=0.05;
      Plotly.restyle(g,{{x:[p.gsm_re[0],p.gsm_re[0]+v[0]*s],y:[p.gsm_re[1],p.gsm_re[1]+v[1]*s],z:[p.gsm_re[2],p.gsm_re[2]+v[2]*s]}},[vi]);}}
@@ -203,7 +204,7 @@ def index(tle_preset: str = Query("vanguard"), window_minutes: int = Query(30, g
         tle_for_preset(tle_preset)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    scene = build_scene(tle_preset=tle_preset, window_min=window_minutes)
+    scene = serialize_scene(build_scene(tle_preset=tle_preset, window_min=window_minutes))
     return _cockpit_html(scene)
 
 if __name__ == "__main__":

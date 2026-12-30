@@ -70,7 +70,7 @@ def _build_figure_from_scene(scene):
         np_ = orb[now_idx]
         fig.add_trace(go.Scatter3d(x=[np_["gsm_re"][0]], y=[np_["gsm_re"][1]], z=[np_["gsm_re"][2]],
                                    mode="markers", name="NOW", marker=dict(size=8, color="yellow"),
-                                   text=[f"{np_['time']} MLT {np_.get('mlt_h', np_.get('mlt'))} {np_['regime']}"], hovertemplate="NOW %{text}", showlegend=False))
+                                   text=[f"{np_['time']} MLT {np_.get('mlt', np_.get('mlt_h'))} {np_['regime']}"], hovertemplate="NOW %{text}", showlegend=False))
         v = np_.get("velocity_gsm_kms", [0, 0, 0])
         fig.add_trace(go.Scatter3d(x=[np_["gsm_re"][0], np_["gsm_re"][0] + v[0]*0.05],
                                    y=[np_["gsm_re"][1], np_["gsm_re"][1] + v[1]*0.05],
@@ -96,15 +96,17 @@ def _build_figure_from_scene(scene):
 
 
 def build_figure(drivers=None, **kw):
-    """Backward-compatible: build_scene then the single scene path."""
-    return _build_figure_from_scene(build_scene(drivers, **kw))
+    """Backward-compatible: build_scene (typed) -> serialize -> figure."""
+    from solarwind.interfaces.web.schemas import serialize_scene
+    return _build_figure_from_scene(serialize_scene(build_scene(drivers, **kw)))
 
 
 REGIME_COLORS = {"magnetosphere": "#2fd67e", "magnetotail_or_sheath": "#ff8c1a",
                  "solar_wind": "#4fc3f7", "inside_earth": "#ff5a5a"}
 
 def build_figure_html(scene, include_plotlyjs="local"):
-    return _build_figure_from_scene(scene).to_html(full_html=False, include_plotlyjs=include_plotlyjs)
+    from solarwind.interfaces.web.schemas import serialize_scene
+    return _build_figure_from_scene(serialize_scene(scene)).to_html(full_html=False, include_plotlyjs=include_plotlyjs)
 
 
 if __name__ == "__main__":

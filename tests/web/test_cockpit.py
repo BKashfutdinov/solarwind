@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 import solarwind.interfaces.web.app as web
 import solarwind.application.scene_builder as plot3d
+from solarwind.interfaces.web.schemas import serialize_scene
 
 @pytest.fixture()
 def client():
@@ -12,7 +13,7 @@ def client():
 def test_build_scene_new_fields(monkeypatch):
     monkeypatch.setattr(plot3d, "fetch_drivers", lambda: {
         "n_cm3": 5.0, "v_kms": 400.0, "bx": 0.0, "by": 0.0, "bz": -2.0, "live": True})
-    s = plot3d.build_scene(window_min=30)
+    s = serialize_scene(plot3d.build_scene(window_min=30))
     assert isinstance(s["timestamp_utc"], str) and "T" in s["timestamp_utc"]
     assert s["live"] is True
     assert s["r_mp_re"] > 0 and s["p_dyn_npa"] > 0
@@ -20,8 +21,8 @@ def test_build_scene_new_fields(monkeypatch):
     assert "dst_nt" in s
     assert len(s["orbit"]) > 0
     o = s["orbit"][0]
-    assert set(["time", "gsm_re", "mlt_h", "regime"]) <= o.keys()
-    assert 0 <= o["mlt_h"] < 24
+    assert set(["time", "gsm_re", "mlt", "regime"]) <= o.keys()
+    assert 0 <= o["mlt"] < 24
     sl = s["slice_xz"]
     assert set(sl) >= {"magnetopause", "bow_shock", "earth"}
     assert set(s["slice_xy"]) >= {"magnetopause", "bow_shock", "earth"}
@@ -48,7 +49,7 @@ def test_scene_new_fields_passthrough(client, monkeypatch):
     d = r.json()
     assert d["timestamp_utc"] == fake["timestamp_utc"] and d["live"] is False
     assert d["bz_gsm_nt"] == -1.0 and d["dst_nt"] == 0.0
-    assert d["orbit"][0]["mlt_h"] == 12.0
+    assert d["orbit"][0].get("mlt_h", d["orbit"][0].get("mlt")) == 12.0
 
 def test_index_cockpit_markers(client, monkeypatch):
     monkeypatch.setattr(web, "build_scene", lambda *a, **k: {
