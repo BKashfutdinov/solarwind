@@ -87,9 +87,15 @@ def _build_figure_from_scene(scene):
                                name="sun_arrow", line=dict(color="#ffd166", width=1), showlegend=False,
                                hovertemplate="+X Sun"))
     r_mp = scene.get('r_mp_re') or 10.0
-    is_lunar = scene.get("orbit_kind") == "lunar_transfer" or (scene.get("scene_range_re") or 0) >= 70.0 or bool(scene.get("moon_marker_gsm"))
-    x_range = (-75.0, 25.0) if is_lunar else (-25.0, 16.0)
-    yz_range = (-65.0, 65.0) if is_lunar else (-16.0, 16.0)
+    scale = (scene.get("scale") or "auto").lower()
+    sr = scene.get("scene_range_re") or 25.0
+    if scale == "near": x_range, yz_range = (-20.0, 20.0), (-20.0, 20.0)
+    elif scale == "leo": x_range, yz_range = (-20.0, 20.0), (-20.0, 20.0)
+    elif scale == "lunar": x_range, yz_range = (-75.0, 25.0), (-65.0, 65.0)
+    elif scale == "l1": x_range, yz_range = (-260.0, 40.0), (-40.0, 40.0)
+    elif scale == "auto" and sr >= 260.0: x_range, yz_range = (-260.0, 40.0), (-40.0, 40.0)
+    elif scale == "auto" and sr >= 70.0: x_range, yz_range = (-75.0, 25.0), (-65.0, 65.0)
+    else: x_range, yz_range = (-25.0, 25.0), (-25.0, 25.0)
     if scene.get("moon_marker_gsm"):
         import math as _m
         mm = scene["moon_marker_gsm"]
@@ -100,6 +106,22 @@ def _build_figure_from_scene(scene):
         fig.add_trace(go.Scatter3d(x=[mm[0]], y=[mm[1]], z=[mm[2]], mode="markers", name="moon_marker",
                                    marker=dict(size=5, color="#e8eef5"), showlegend=False,
                                    text=["Moon ~60.3 R_E"], hovertemplate="Moon %{text}"))
+    # Reference orbits layer (default off/dashed when show_all_orbits off;
+    # always present in data as dashed grey contours for the toggle).
+    for ref in scene.get("reference_orbits", []):
+        pts = ref.get("points", [])
+        if pts:
+            fig.add_trace(go.Scatter3d(x=[p[0] for p in pts], y=[p[1] for p in pts], z=[p[2] for p in pts],
+                                       mode="lines", name=f"reference_{ref.get('id', 'orbit')}",
+                                       line=dict(color="grey", width=1, dash="dash"), showlegend=False,
+                                       hovertemplate=ref.get("label", "reference")))
+    if scene.get("show_all_orbits"):
+        for ref in scene.get("reference_orbits", []):
+            pts = ref.get("points", [])
+            if pts:
+                fig.add_trace(go.Scatter3d(x=[p[0] for p in pts], y=[p[1] for p in pts], z=[p[2] for p in pts],
+                                           mode="lines", name=f"show_all_{ref.get('id', 'orbit')}",
+                                           line=dict(color="white", width=1, dash="dash"), showlegend=False))
     fig.update_layout(title=f"Telemetry Cockpit — P_dyn={scene.get('p_dyn_npa')} nPa, R_mp={scene.get('r_mp_re')} R_E",
                       showlegend=True, legend=dict(title="Orange=magnetopause · green/dashed=shock/open lines", x=0.5, y=0.02, orientation="h", xanchor="center", yanchor="bottom", font=dict(size=10)),
                       paper_bgcolor="#05070d", plot_bgcolor="#05070d",

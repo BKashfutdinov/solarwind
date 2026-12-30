@@ -93,8 +93,8 @@ def test_figure_scale_legend():
     fig = _build_figure_from_scene(scene)
     layout = fig.layout
     assert layout.scene.aspectmode == "data"
-    assert layout.scene.xaxis.range == (-25.0, 16.0)
-    assert layout.scene.yaxis.range == (-16.0, 16.0) and layout.scene.zaxis.range == (-16.0, 16.0)
+    assert layout.scene.xaxis.range == (-25.0, 25.0)  # LEO [-25,25] per catalog
+    assert layout.scene.yaxis.range == (-25.0, 25.0) and layout.scene.zaxis.range == (-25.0, 25.0)
     assert all(layout.scene[a].showbackground is False for a in ("xaxis", "yaxis", "zaxis"))
     names = [d.name for d in fig.data]
     assert "sun_arrow" in names
