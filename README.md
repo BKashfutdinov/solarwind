@@ -164,7 +164,7 @@ TLE --(sgp4, WGS84)--> ECI (km) --GMST--> ECEF (R_E)
 - `parse_tle` accepts a 2- or 3-line TLE (string or list of lines),
   validates line prefixes, minimum 68 characters, and checksums
   (when available), then builds `sgp4.api.Satrec`.
-All conversions live in `coords/gsm.py` (not a stub): `gmst_deg` and
+All conversions live in `src/solarwind/domain/coords/gsm.py` (not a stub): `gmst_deg` and
 `eci_to_ecef` rotate ECI → ECEF by −GMST, `sun_position_eci` is a
 low-precision Meeus ephemeris (~0.01° accuracy, ample for the GSM X
 axis), `gsm_basis(dt)` builds the GSM basis in ECEF (**X** toward the
@@ -250,10 +250,10 @@ cd solarwind
 pip install -r requirements.txt
 ```
 
-`requirements.txt` (unpinned):
+`requirements.txt` (pinned versions):
 
 ```text
-matplotlib, numpy, sgp4, pyarrow, plotly, fastapi, uvicorn
+matplotlib==3.11.2, numpy==2.6.0, sgp4==2.27, pyarrow==27.0.0, plotly==7.3.0, fastapi==0.168.3, uvicorn==0.58.0, flake8==7.1.2, pytest==8.3.4, ruff==0.8.6
 ```
 
 `pytest` is required only to run the test suite (`pip install pytest`);
