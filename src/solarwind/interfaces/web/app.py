@@ -137,8 +137,9 @@ footer{{padding:4px 12px;color:#9ab;font-size:12px}}
 <span class="metric" title="R_mp exact: {scene.get('r_mp_re')} R_E">R_mp <b id="m-rmp">{rmdisp}</b> R_E</span>
 <span class="metric" title="Bz exact: {scene.get('bz_gsm_nt')} nT">Bz <b id="m-bz">{bzdisp}</b> nT</span>
 <span class="metric" title="Dst exact: {scene.get('dst_nt', 0)} nT">Dst <b id="m-dst">{dtdisp}</b> nT</span>
-<span id="m-time">{_fmt_timestamp_utc(scene.get("timestamp_utc", ""))}</span>
-<span id="caption" title="Drivers measured at L1 (NOAA SWPC RTSW); boundaries and regimes computed in GSM relative to Earth centre using current R_mp.">L1 measurement point -&gt; GSM calculation</span>
+<span class="header-meta" style="display:flex;flex-direction:column;gap:4px;margin-right:12px">
+<span id="m-time" style="display:block">{_fmt_timestamp_utc(scene.get("timestamp_utc", ""))}</span>
+<span id="caption" style="display:block" title="Drivers measured at L1 (NOAA SWPC RTSW); boundaries and regimes computed in GSM relative to Earth centre using current R_mp.">L1 measurement point -&gt; GSM calculation</span></span>
 <label style="white-space:nowrap">Orbit <select id="orbit-selector" aria-label="Orbit selector">
 <option value="vanguard"{{" selected" if scene.get("tle_preset")=="vanguard" else ""}}>Vanguard-1 TLE</option>
 <option value="low_inclination"{{" selected" if scene.get("tle_preset")=="low_inclination" else ""}}>Low Inclination TLE</option>
@@ -182,7 +183,7 @@ footer{{padding:4px 12px;color:#9ab;font-size:12px}}
 <polyline points="{_svg_path(pts(sl_xz.get('magnetopause', {}), 'z'), scale=scale2d)}" fill="none" stroke="#ff8c1a" stroke-width="2"/>
 <polyline points="{_svg_path(pts(sl_xz.get('bow_shock', {}), 'z'), scale=scale2d)}" fill="none" stroke="#2fd67e" stroke-width="1.5" stroke-dasharray="4 3"/>
 <circle cx="450" cy="180" r="{scale2d:.1f}" fill="rgba(30,100,180,0.5)" stroke="#8fd7ff"/>
-<text x="8" y="14" fill="#8fd7ff">+Z North (X=0 terminator)</text><text x="892" y="14" text-anchor="end" fill="#8fd7ff">+X Sun</text>
+<text x="8" y="14" fill="#8fd7ff">+Z North</text><text x="880" y="14" text-anchor="end" fill="#8fd7ff">+X Sun</text>
 </g>
 <g id="slice-xy-g" style="display:none">
 {poly(sl_xy.get('bow_shock', {}), 'y', 'rgba(79,195,247,0.18)')}{poly(sl_xy.get('magnetopause', {}), 'y', 'rgba(47,214,126,0.18)')}<rect x="{450.0-20*scale2d:.1f}" y="{180.0-scale2d:.1f}" width="{12*scale2d:.1f}" height="{2*scale2d:.1f}" fill="rgba(255,90,90,0.25)"/>
@@ -190,14 +191,14 @@ footer{{padding:4px 12px;color:#9ab;font-size:12px}}
 <polyline points="{_svg_path(pts(sl_xy.get('magnetopause', {}), 'y'), scale=scale2d)}" fill="none" stroke="#ff8c1a" stroke-width="2"/>
 <polyline points="{_svg_path(pts(sl_xy.get('bow_shock', {}), 'y'), scale=scale2d)}" fill="none" stroke="#2fd67e" stroke-width="1.5" stroke-dasharray="4 3"/>
 <circle cx="450" cy="180" r="{scale2d:.1f}" fill="rgba(30,100,180,0.5)" stroke="#8fd7ff"/>
-<text x="8" y="355" fill="#8fd7ff">+Y Dusk</text><text x="892" y="14" text-anchor="end" fill="#8fd7ff">+X Sun</text>
+<text x="8" y="355" fill="#8fd7ff">+Y Dusk</text><text x="880" y="14" text-anchor="end" fill="#8fd7ff">+X Sun</text>
 </g>
 <g id="slice-yz-g" style="display:none">
 {poly({'x': sl_yz.get('bow_shock', {}).get('y', []), 'z': sl_yz.get('bow_shock', {}).get('z', [])}, 'z', 'rgba(79,195,247,0.18)')}{poly({'x': sl_yz.get('magnetopause', {}).get('y', []), 'z': sl_yz.get('magnetopause', {}).get('z', [])}, 'z', 'rgba(47,214,126,0.18)')}{belt_circles('z')}
 <polyline points="{_svg_path(list(zip(sl_yz.get("magnetopause", {}).get("y", []), sl_yz.get("magnetopause", {}).get("z", []))), scale=scale2d)}" fill="none" stroke="#ff8c1a" stroke-width="2"/>
 <polyline points="{_svg_path(list(zip(sl_yz.get("bow_shock", {}).get("y", []), sl_yz.get("bow_shock", {}).get("z", []))), scale=scale2d)}" fill="none" stroke="#2fd67e" stroke-width="1.5" stroke-dasharray="4 3"/>
 <circle cx="450" cy="180" r="{scale2d:.1f}" fill="rgba(30,100,180,0.5)" stroke="#8fd7ff"/>
-<text x="8" y="14" fill="#8fd7ff">+Z North</text><text x="892" y="14" text-anchor="end" fill="#8fd7ff">+Y Dusk</text>
+<text x="8" y="14" fill="#8fd7ff">+Z North</text><text x="880" y="14" text-anchor="end" fill="#8fd7ff">+Y Dusk</text>
 </g>
 <line id="vel2d" x1="450" y1="180" x2="450" y2="180" stroke="#ff5a5a" stroke-width="2"/>
 <circle id="sat2d" cx="450" cy="180" r="5" fill="#ff5a5a"/>
