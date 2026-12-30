@@ -189,3 +189,5 @@ class Scene:
     suggested_window_minutes: int = 30
     scene_range_re: float = 25.0
     moon_marker_gsm: tuple | None = None
+    supported_windows_min: tuple = (30, 120, 360)
+    moon_orbit_gsm: tuple | None = None
