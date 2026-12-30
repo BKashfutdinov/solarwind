@@ -194,7 +194,7 @@ main{{display:flex;gap:10px;padding:8px 10px;height:64vh}}
 #slice-wrap{{border-top:1px solid #223;padding:4px 0}} #slice-note{{font-size:12px;line-height:1.4;max-width:100%;overflow-wrap:break-word;white-space:normal}}
 #slice-wrap .slice-head{{display:flex;gap:8px;align-items:center;font-size:13px;margin:4px 0}}
 #slice2d{{width:100%;height:34vh;background:#05070d;border:1px solid #223}}
-#timeline{{display:flex;gap:10px;align-items:center;padding:6px 12px;border-top:1px solid #223;font-size:13px}}
+#timeline{{display:flex;gap:10px;align-items:center;padding:6px 12px;border-top:1px solid #223;font-size:13px;flex-wrap:wrap;position:static}} #current-time-regime{{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;font-size:12px}} body{{padding-bottom:calc(12px + env(safe-area-inset-bottom, 0px))}}
 #timeline input[type=range]{{flex:1}}
 footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9ab;font-size:12px}}
 @media (max-width: 900px) {{
@@ -289,7 +289,7 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 <span id="timeline-label">T+0h .. T+{(int((_dt.fromisoformat(orb[-1]["time"])-_dt.fromisoformat(orb[0]["time"])).total_seconds()//3600) if orb and len(orb)>1 else 0)}h</span>
 <button id="play">Play</button><button id="pause">Pause</button>
 <input type="range" id="scrub" min="0" max="{max(len(orb)-1, 0)}" value="{now_idx}" step="1">
-<span id="current-time-regime">{initial_time_esc} &middot; {regime_esc}</span>
+<div id="current-time-regime" class="compact-time">{initial_time_esc} &middot; {regime_esc}</div>
 </div>
 <footer>L1 measurement point -> GSM calculation. Empirical model (IGRF n&lt;=4, Shue/Fairfield), not MHD. GSM: +X Sun, +Y Dusk, +Z North. Drivers from L1 (NOAA SWPC RTSW); boundaries/regimes computed in GSM relative to Earth centre.</footer>
 <script type="application/json" id="scene-data">{scene_json}</script>
