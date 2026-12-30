@@ -130,6 +130,15 @@ main{{display:flex;gap:10px;padding:8px 10px;height:64vh}}
 #timeline{{display:flex;gap:10px;align-items:center;padding:6px 12px;border-top:1px solid #223;font-size:13px}}
 #timeline input[type=range]{{flex:1}}
 footer{{padding:4px 12px;color:#9ab;font-size:12px}}
+@media (max-width: 900px) {{
+  html,body{{height:auto;overflow:auto}}
+  header{{flex-wrap:wrap}}
+  main{{flex-direction:column;height:auto}}
+  #scene-wrap{{flex:none;height:55vh;min-height:360px}}
+  #panel{{flex:none;width:100%;max-height:none}}
+  #panel label{{display:inline-block;margin:3px 8px 3px 0}}
+  #slice2d{{height:55vh;min-height:360px}}
+}}
 </style></head><body>
 <header>
 <span class="badge {badge_cls}" id="badge">{badge}</span>
@@ -164,13 +173,13 @@ footer{{padding:4px 12px;color:#9ab;font-size:12px}}
 <h3>MLT</h3><div id="mlt">—</div>
 <h3>ALT</h3><div id="alt">r_re = <span id="r-re">—</span> R_E &middot; alt_km &approx; <span id="alt-km">—</span> km</div>
 <h3>TLE</h3><label>Ephemeris: <select id="tle-control" aria-label="TLE control"{{" disabled" if scene.get("orbit_kind")=="lunar_transfer" else ""}}><option>{{scene.get("ephemeris_label") or scene.get("tle_preset") or "TLE"}}</option></select></label>{'<span id="tle-hint">SGP4 not used for TLI</span>' if scene.get("orbit_kind")=="lunar_transfer" else ''}
-<h3>LAYERS</h3>
+<h3>LAYERS</h3><details id="layers-details"><summary>Layers</summary>
 <label><input type="checkbox" data-layer="earth" checked> Earth</label>
 <label><input type="checkbox" data-layer="magnetopause" checked> Magnetopause</label>
 <label><input type="checkbox" data-layer="bow_shock" checked> Bow shock</label>
 <label><input type="checkbox" data-layer="field_line" checked> Field lines</label>
 <label><input type="checkbox" data-layer="orbit" checked> Orbit track</label>
-<label><input type="checkbox" data-layer="dipole" checked> Dipole axis</label>
+<label><input type="checkbox" data-layer="dipole" checked> Dipole axis</label></details>
 <div id="slice-wrap">
 <div class="slice-head"><span>Plane</span>
 <select id="plane-selector" aria-label="Plane selector">
@@ -298,6 +307,7 @@ document.getElementById('scale-switch').addEventListener('change',e=>{{const g=g
  if(mode==='auto' && scene.orbit_kind==='lunar_transfer') rng=[[-75,25],[-65,65]];
  if(mode==='auto') rng=[[-25,16],[-16,16]];
  Plotly.relayout(g,{{'scene.xaxis.range':rng[0],'scene.yaxis.range':rng[1],'scene.zaxis.range':rng[1]}},0);}});
+const layersDetails=document.getElementById('layers-details'); if(layersDetails && window.matchMedia('(min-width: 901px)').matches) layersDetails.open=true;
 update(idx);
 </script></body></html>"""
 @app.get("/", response_class=HTMLResponse)
