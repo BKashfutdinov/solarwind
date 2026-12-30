@@ -35,3 +35,16 @@ def test_sync_controls_from_response(client, monkeypatch):
     r = client.get("/?tle_preset=lunar_transfer&window_minutes=1440")
     assert "syncControlsFromResponse" in r.text and "initFromSearch" in r.text
     assert "osel.value=preset" in r.text and "tc.disabled" in r.text
+
+def test_orbit_env_fields(client, monkeypatch):
+    # Use real build_scene via fetch_drivers stub returning nominal Drivers.
+    from solarwind.domain.types import Drivers
+    monkeypatch.setattr(web, "fetch_drivers", lambda: Drivers(live=True))
+    r = client.get("/api/scene?orbit=vanguard&window_min=30")
+    assert r.status_code == 200
+    data = r.json()
+    for key in ("orbit", "space_weather_profile"):
+        assert key in data and data[key]
+        keys = set(data[key][0])
+        assert {"regime", "lag_min", "local_n_cm3", "local_v_kms", "local_p_dyn_npa", "local_bz_nt", "condition_note", "source_tag"} <= keys
+    assert data["orbit"] == data["space_weather_profile"]
