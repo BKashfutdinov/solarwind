@@ -195,3 +195,5 @@ class Scene:
     show_all_orbits: bool = False
     scale: str = "auto"
     schematic: bool = False
+    libration_point_gsm: tuple | None = None
+    is_schematic_trajectory: bool = False

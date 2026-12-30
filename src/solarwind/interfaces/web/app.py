@@ -52,7 +52,7 @@ def _resolve_scene_params(tle_preset=None, orbit=None, window_minutes=None, wind
     kind = orbit_preset(preset)["kind"]
     windows = supported_windows_min(preset)
     if window_hours is not None:
-        if kind not in ("lunar_transfer", "libration_transfer", "halo"):
+        if kind not in ("lunar_transfer", "libration_transfer", "halo", "l1_transfer", "l1_halo", "l2_halo", "eml1_halo"):
             raise HTTPException(status_code=422, detail="window_hours only applies to long-window orbits")
         if window_hours not in LUNAR_WINDOW_HOURS:
             raise HTTPException(status_code=422, detail=f"window_hours must be one of {LUNAR_WINDOW_HOURS}")
@@ -62,7 +62,7 @@ def _resolve_scene_params(tle_preset=None, orbit=None, window_minutes=None, wind
             wm = wm * 60
         if wm != window_hours * 60:
             raise HTTPException(status_code=422, detail="window_hours and window_minutes disagree")
-    elif kind in ("lunar_transfer", "libration_transfer", "halo") and wm in LUNAR_WINDOW_HOURS:
+    elif kind in ("lunar_transfer", "libration_transfer", "halo", "l1_transfer", "l1_halo", "l2_halo", "eml1_halo") and wm in LUNAR_WINDOW_HOURS:
         # window_minutes / window_min given in hours (24/72/120) for lunar.
         window_hours = wm
         wm = wm * 60
@@ -74,7 +74,7 @@ def _build_serialized_scene(n_lines=8, tle_preset=None, orbit=None, window_minut
                             window_min=None, window_hours=None, orbit_kind=None, scale=None, show_all_orbits=None):
     preset, wm, wh, _scale = _resolve_scene_params(tle_preset, orbit, window_minutes, window_min, window_hours, scale, show_all_orbits)
     kind = orbit_preset(preset)["kind"]
-    if orbit_kind is not None and orbit_kind not in ("tle", "lunar_transfer", "libration_transfer", "halo"):
+    if orbit_kind is not None and orbit_kind not in ("tle", "lunar_transfer", "libration_transfer", "halo", "l1_transfer", "l1_halo", "l2_halo", "eml1_halo"):
         raise HTTPException(status_code=422, detail="orbit_kind must be one of tle/lunar_transfer/libration_transfer/halo")
     if orbit_kind is not None and orbit_kind != kind:
         raise HTTPException(status_code=422, detail=f"orbit_kind {orbit_kind!r} does not match preset {preset!r} ({kind})")
@@ -151,6 +151,10 @@ def _cockpit_html(scene):
         return list(zip(d.get("x", []), d.get(axis, [])))
     def poly(d, axis, fill):
         return f'<polygon points="{_svg_path(pts(d, axis), scale=scale2d)}" fill="{fill}" stroke="none"/>'
+    libration_marker = scene.get("libration_point_gsm")
+    def libration_svg(axis):
+        if not libration_marker: return ""
+        return f'<circle cx="{450.0+libration_marker[0]*scale2d:.1f}" cy="{180.0-(libration_marker[2] if axis=="z" else libration_marker[1])*scale2d:.1f}" r="6" fill="none" stroke="#ffd166" stroke-width="2"/><text x="{450.0+libration_marker[0]*scale2d:.1f}" y="{170.0-(libration_marker[2] if axis=="z" else libration_marker[1])*scale2d:.1f}" fill="#ffd166">L1/L2 {libration_marker[0]:.1f} R_E</text><g id="magnetosphere-inset"><circle cx="80" cy="320" r="{10*scale2d:.1f}" fill="none" stroke="#2fd67e" stroke-dasharray="3 3"/><text x="80" y="340" fill="#2fd67e">Earth magnetosphere mini-inset</text></g>'
     def belt_circles(axis):
         out = []
         for r in (1.5, 2.5, 3.5, 4.5):
@@ -169,7 +173,7 @@ def _cockpit_html(scene):
     initial_time = _fmt_timestamp_utc(now_p.get("time", scene.get("timestamp_utc", "")))
     ephemeris_label = html.escape(str(scene.get("ephemeris_label") or scene.get("tle_preset") or "TLE"))
     tle_disabled = " disabled" if scene.get("orbit_kind") == "lunar_transfer" else ""
-    tle_hint = '<span id="tle-hint">SGP4 not used for TLI</span>' if scene.get("orbit_kind") == "lunar_transfer" else ('<span id="tle-hint">Schematic/modelled — not SGP4/SPICE</span>' if scene.get("orbit_kind") in ("libration_transfer","halo") else "")
+    tle_hint = '<span id="tle-hint">SGP4 not used for TLI</span>' if scene.get("orbit_kind") == "lunar_transfer" else ('<span id="tle-hint">Schematic/modelled — not SGP4/SPICE</span>' if scene.get("orbit_kind") in ("libration_transfer","halo","l1_transfer","l1_halo","l2_halo","eml1_halo") else "")
     def _esc(v):
         return html.escape(str(v))
     def _disp(v, fmt):
@@ -227,7 +231,10 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 <option value="lunar_transfer"{{" selected" if scene.get("tle_preset")=="lunar_transfer" else ""}}>Lunar Transfer TLI ~60 R_E</option>
 <option value="libration_transfer"{{" selected" if scene.get("tle_preset")=="libration_transfer" else ""}}>Libration Transfer to L1 ~260 R_E</option>
 <option value="halo"{{" selected" if scene.get("tle_preset")=="halo" else ""}}>L1 Halo (Sun-Earth)</option>
-<option value="l1_halo"{{" selected" if scene.get("tle_preset")=="l1_halo" else ""}}>L1 Halo (Sun-Earth)</option></select></label>
+<option value="l1_halo"{{" selected" if scene.get("tle_preset")=="l1_halo" else ""}}>L1 Halo (Sun-Earth)</option>
+<option value="l1_transfer"{{" selected" if scene.get("tle_preset")=="l1_transfer" else ""}}>L1 Transfer ~235 R_E</option>
+<option value="l2_halo"{{" selected" if scene.get("tle_preset")=="l2_halo" else ""}}>L2 Halo (Sun-Earth)</option>
+<option value="eml1_halo"{{" selected" if scene.get("tle_preset")=="eml1_halo" else ""}}>Earth-Moon L1 Halo</option></select></label>
 <label style="white-space:nowrap">Window <select id="window-selector" aria-label="Window selector">
 <option value="30" data-kind="tle"{{" selected" if scene.get("window_min")==30 else ""}}>30 min</option>
 <option value="120" data-kind="tle"{{" selected" if scene.get("window_min")==120 else ""}}>120 min</option>
@@ -262,7 +269,7 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 </div>
 <svg id="slice2d" viewBox="0 0 900 360" preserveAspectRatio="xMidYMid meet">
 <defs><marker id="tail-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#ff8c1a"/></marker></defs>
-<g id="slice-xz-g">
+<g id="slice-xz-g">{libration_svg('z')}
 {poly(sl_xz.get('bow_shock', {}), 'z', 'rgba(79,195,247,0.18)')}{poly(sl_xz.get('magnetopause', {}), 'z', 'rgba(47,214,126,0.18)')}<g><rect x="{450.0-20*scale2d:.1f}" y="{180.0-scale2d:.1f}" width="{12*scale2d:.1f}" height="{2*scale2d:.1f}" fill="rgba(255,90,90,0.55)" stroke="#ff5a5a" stroke-width="1.5" stroke-dasharray="5 3"/><line x1="{450.0-20*scale2d:.1f}" y1="180" x2="{450.0-8*scale2d:.1f}" y2="180" stroke="#ff5a5a" stroke-width="2"/><line x1="{450.0-8*scale2d:.1f}" y1="180" x2="{450.0-20*scale2d:.1f}" y2="180" stroke="#ff8c1a" stroke-width="2" marker-end="url(#tail-arrow)"/><text x="{450.0-20*scale2d:.1f}" y="{180.0-1.6*scale2d:.1f}" fill="#ff8c1a">tail toward -X</text></g>
 {belt_circles('z')}
 <polyline points="{_svg_path(pts(sl_xz.get('magnetopause', {}), 'z'), scale=scale2d)}" fill="none" stroke="#ff8c1a" stroke-width="2"/>
@@ -270,7 +277,7 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 <circle cx="450" cy="180" r="{scale2d:.1f}" fill="rgba(30,100,180,0.5)" stroke="#8fd7ff"/>
 <text x="20" y="20" fill="#8fd7ff">+Z North</text><text x="860" y="20" text-anchor="end" fill="#8fd7ff">+X Sun</text>
 </g>
-<g id="slice-xy-g" style="display:none">
+<g id="slice-xy-g" style="display:none">{libration_svg('y')}
 {poly(sl_xy.get('bow_shock', {}), 'y', 'rgba(79,195,247,0.18)')}{poly(sl_xy.get('magnetopause', {}), 'y', 'rgba(47,214,126,0.18)')}<g><rect x="{450.0-20*scale2d:.1f}" y="{180.0-scale2d:.1f}" width="{12*scale2d:.1f}" height="{2*scale2d:.1f}" fill="rgba(255,90,90,0.55)" stroke="#ff5a5a" stroke-width="1.5" stroke-dasharray="5 3"/><line x1="{450.0-20*scale2d:.1f}" y1="180" x2="{450.0-8*scale2d:.1f}" y2="180" stroke="#ff5a5a" stroke-width="2"/><line x1="{450.0-8*scale2d:.1f}" y1="180" x2="{450.0-20*scale2d:.1f}" y2="180" stroke="#ff8c1a" stroke-width="2" marker-end="url(#tail-arrow)"/><text x="{450.0-20*scale2d:.1f}" y="{180.0-1.6*scale2d:.1f}" fill="#ff8c1a">tail toward -X</text></g>
 {belt_circles('y')}
 <polyline points="{_svg_path(pts(sl_xy.get('magnetopause', {}), 'y'), scale=scale2d)}" fill="none" stroke="#ff8c1a" stroke-width="2"/>
@@ -389,9 +396,9 @@ function currentParams(){{const sel=document.getElementById('orbit-selector'); c
  const sc=document.getElementById('scale-switch'); const sa=document.getElementById('show_all_orbits'); const q='tle_preset='+encodeURIComponent(preset)+'&window_minutes='+w; return (sc? q+'&scale='+encodeURIComponent(sc.value) : q) + (sa&&sa.checked?'&show_all_orbits=true':'');}}
 function syncWindowForOrbit(){{const sel=document.getElementById('orbit-selector'); const preset=sel?sel.value:(scene.tle_preset||'vanguard');
  const wsel=document.getElementById('window-selector');
- if(['lunar_transfer','libration_transfer','halo','l1_halo'].includes(preset)){{ if(wsel && !['1440','4320','7200'].includes(wsel.value)) wsel.value='1440'; }}
+ if(['lunar_transfer','libration_transfer','halo','l1_halo','l1_transfer','l2_halo','eml1_halo'].includes(preset)){{ if(wsel && !['1440','4320','7200'].includes(wsel.value)) wsel.value='1440'; }}
  else {{ if(wsel && ['1440','4320','7200'].includes(wsel.value)) wsel.value='30'; }}
- const scale=document.getElementById('scale-switch'); if(scale) scale.value=(preset==='halo'||preset==='libration_transfer'||preset==='l1_halo')?'l1':preset==='lunar_transfer'?'lunar':'auto';}}
+ const scale=document.getElementById('scale-switch'); if(scale) scale.value=(preset==='halo'||preset==='libration_transfer'||preset==='l1_halo'||preset==='l1_transfer'||preset==='l2_halo')?'l1':preset==='eml1_halo'?'lunar':preset==='lunar_transfer'?'lunar':'auto';}}
 document.getElementById('orbit-selector').addEventListener('change',()=>{{syncWindowForOrbit(); refetch(currentParams());}});
 document.getElementById('window-selector').addEventListener('change',()=>refetch(currentParams()));
 document.getElementById('scale-switch').addEventListener('change',e=>{{const g=gd(); if(!g||!window.Plotly) return; const mode=e.target.value;
