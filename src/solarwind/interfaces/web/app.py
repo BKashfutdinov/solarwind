@@ -157,12 +157,18 @@ document.querySelectorAll('[data-layer]').forEach(cb=>cb.addEventListener('chang
  const idxs=g.data.map((t,i)=>t.name.startsWith(cb.dataset.layer)?i:-1).filter(i=>i>=0);
  if(idxs.length) Plotly.restyle(g,{{visible:cb.checked}},idxs);}}));
 async function refetch(params){{const r=await fetch('/api/scene?'+params); const d=await r.json();
+ // Targeted JSON refresh (no page reload): replace scene state, rebuild orbit/scrub,
+ // and update header metrics in place. 3D figure is rebuilt via build_figure_html
+ // server-side on next page load; here we update only client state that JSON carries.
+ scene=d; orb=d.orbit||[]; idx=0;
+ document.getElementById('scene-data').textContent=JSON.stringify(d);
  document.getElementById('badge').textContent=d.live?'LIVE':'FALLBACK';
  document.getElementById('m-pdyn').textContent=d.p_dyn_npa; document.getElementById('m-rmp').textContent=d.r_mp_re;
  document.getElementById('m-bz').textContent=d.bz_gsm_nt; document.getElementById('m-dst').textContent=d.dst_nt;
  document.getElementById('m-time').textContent=d.timestamp_utc;
- // orbit is re-fetched via full reload for 3D/2D consistency; keep header update client-side only
- location.search='?'+params;}}
+ const scrub=document.getElementById('scrub'); scrub.max=Math.max(orb.length-1,0); scrub.value=0;
+ if(timer){{clearInterval(timer); timer=null;}}
+ update(0);}}
 document.getElementById('btn-refresh').addEventListener('click',()=>refetch('tle_preset='+encodeURIComponent(scene.tle_preset||'vanguard')+'&window_minutes='+(scene.window_min||30)));
 document.getElementById('btn-tle').addEventListener('click',()=>refetch('tle_preset='+(scene.tle_preset==='vanguard'?'low_inclination':'vanguard')+'&window_minutes='+(scene.window_min||30)));
 document.getElementById('btn-window').addEventListener('click',()=>{{const w=scene.window_min===30?120:(scene.window_min===120?360:30);
