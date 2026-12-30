@@ -191,3 +191,7 @@ class Scene:
     moon_marker_gsm: tuple | None = None
     supported_windows_min: tuple = (30, 120, 360)
     moon_orbit_gsm: tuple | None = None
+    reference_orbits: tuple = ()
+    show_all_orbits: bool = False
+    scale: str = "auto"
+    schematic: bool = False
