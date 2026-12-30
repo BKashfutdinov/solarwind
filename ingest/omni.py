@@ -214,10 +214,8 @@ def _build_record(timestamp, resolution, raw, fill, extra):
     fields = {}
     for name, val in raw.items():
         if math.isfinite(val) and name in fill:
-            if name in _NEGATIVE_FILL_FIELDS:
-                if abs(val) >= fill[name]:
-                    val = math.nan
-            elif val >= fill[name]:
+            check_val = abs(val) if name in _NEGATIVE_FILL_FIELDS else val
+            if check_val >= fill[name]:
                 val = math.nan
         fields[name] = val
     kwargs = {k: fields.pop(k) for k in (

@@ -67,6 +67,8 @@ def gmst_deg(dt):
 
     GMST = 280.46061837 + 360.98564736629 * (JD - 2451545.0), modulo 360.
     """
+    if jday_datetime is None:
+        raise ImportError("sgp4 is required for gmst_deg (jday_datetime unavailable)")
     jd, frac = jday_datetime(_as_utc(dt))
     return (280.46061837 + 360.98564736629 * (jd + frac - 2451545.0)) % 360.0
 
@@ -86,6 +88,8 @@ def sun_position_eci(dt):
     equation of centre, ecliptic longitude, distance, obliquity.
     Accurate to ~0.01 deg / 0.0005 AU -- ample for the GSM X axis.
     """
+    if jday_datetime is None:
+        raise ImportError("sgp4 is required for sun_position_eci (jday_datetime unavailable)")
     jd, frac = jday_datetime(_as_utc(dt))
     T = (jd + frac - 2451545.0) / 36525.0
     L0 = math.radians((280.46646 + 36000.76983 * T + 0.0003032 * T * T) % 360.0)
