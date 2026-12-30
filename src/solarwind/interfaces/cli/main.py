@@ -18,6 +18,7 @@ from solarwind.application.sim.sgp4_orbit import propagate_time_series
 from solarwind.infrastructure.viz.plot2d import plot_slice
 from solarwind.infrastructure.viz.plot3d import build_figure
 from solarwind.application.scene_builder import build_scene
+from solarwind.interfaces.web.schemas import serialize_scene
 
 
 def _parse_dt(value):
@@ -56,7 +57,7 @@ def cmd_plot2d(args):
 
 def cmd_plot3d(args):
     if args.json:
-        scene = build_scene()
+        scene = serialize_scene(build_scene())
         with open(args.out, "w", encoding="utf-8") as f:
             json.dump(scene, f, indent=2, default=str)
         print(f"saved {args.out}")

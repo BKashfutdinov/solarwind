@@ -6,3 +6,5 @@ dump_repo.py
 __pycache__/
 repo_snapshot.md
 .ua/
+/arch_dump.py
+/arch_snapshot.md

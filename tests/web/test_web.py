@@ -20,7 +20,7 @@ def test_health(client):
 def test_drivers_swpc_unavailable_fallback(client, monkeypatch):
     # Mock SWPC unavailable at the fetch_latest_valid level: the real
     # fetch_drivers() must fall back to nominal drivers, live=False.
-    monkeypatch.setattr(plot3d, "fetch_latest_valid",
+    monkeypatch.setattr("solarwind.infrastructure.ingest.drivers.fetch_latest_valid",
                         lambda *a, **k: (_ for _ in ()).throw(RuntimeError("SWPC unavailable")))
     resp = client.get("/api/drivers")
     assert resp.status_code == 200

@@ -23,3 +23,38 @@ class DriversResponse(BaseModel):
 
 class HealthResponse(BaseModel):
     status: str = "ok"
+
+# --- JSON serialization of domain Scene (single place for round(...,4)) ---
+def _r4(v): return round(float(v), 4)
+def _r3(v): return round(float(v), 3)
+def serialize_scene(scene) -> dict:
+    """Scene dataclass -> JSON-ready dict. Canonical keys only: gsm_re, mlt."""
+    if isinstance(scene, dict):  # legacy / test fixtures
+        return scene
+    from numpy import round as _np_round
+    # surfaces are numpy arrays (x,y,z)
+    def _surf(a): return [_np_round(a, 4).tolist() for a in a]
+    def _contour(c, axis):
+        return {"x": [_r4(v) for v in c.x], axis: [_r4(v) for v in c.second]}
+    def _slice(s):
+        return {"magnetopause": _contour(s.magnetopause, "z" if s is scene.slice_xz else "y"),
+                "bow_shock": _contour(s.bow_shock, "z" if s is scene.slice_xz else "y"),
+                "earth": _contour(s.earth, "z" if s is scene.slice_xz else "y"),
+                "p_dyn_npa": _r4(s.p_dyn_npa), "bz_gsm_nt": _r4(s.bz_gsm_nt)}
+    return {
+        "timestamp_utc": scene.timestamp_utc.isoformat(), "live": bool(scene.live),
+        "dst_nt": _r4(scene.dst_nt), "bz_gsm_nt": _r4(scene.bz_gsm_nt),
+        "drivers": scene.drivers.as_dict(), "p_dyn_npa": _r4(scene.p_dyn_npa),
+        "r_mp_re": _r4(scene.r_mp_re),
+        "earth": _surf(scene.earth), "magnetopause": _surf(scene.magnetopause),
+        "bow_shock": _surf(scene.bow_shock),
+        "field_lines": [[[_r4(v) for v in p] for p in line] for line in scene.field_lines],
+        "field_line_meta": [{"bz_nt": _r4(m.bz_nt), "open": bool(m.open), "color": m.color, "dash": m.dash} for m in scene.field_line_meta],
+        "slice_xz": _slice(scene.slice_xz), "slice_xy": _slice(scene.slice_xy),
+        "window_min": scene.window_min, "step_min": scene.step_min,
+        "tle_preset": scene.tle_preset,
+        "orbit": [{"time": p.time.isoformat(), "gsm_re": [_r4(v) for v in p.gsm_re],
+                   "mlt": _r3(p.mlt), "regime": p.regime, "r_mp": _r3(p.r_mp),
+                   "r_re": _r4(p.r_re), "alt_re": _r4(p.alt_re),
+                   "velocity_gsm_kms": [_r4(v) for v in p.velocity_gsm_kms]} for p in scene.orbit],
+    }
