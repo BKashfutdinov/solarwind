@@ -87,8 +87,19 @@ def _build_figure_from_scene(scene):
                                name="sun_arrow", line=dict(color="#ffd166", width=1), showlegend=False,
                                hovertemplate="+X Sun"))
     r_mp = scene.get('r_mp_re') or 10.0
-    x_range = (-25.0, 16.0)
-    yz_range = (-16.0, 16.0)
+    is_lunar = scene.get("orbit_kind") == "lunar_transfer" or (scene.get("scene_range_re") or 0) >= 70.0 or bool(scene.get("moon_marker_gsm"))
+    x_range = (-75.0, 25.0) if is_lunar else (-25.0, 16.0)
+    yz_range = (-65.0, 65.0) if is_lunar else (-16.0, 16.0)
+    if scene.get("moon_marker_gsm"):
+        import math as _m
+        mm = scene["moon_marker_gsm"]
+        ring_r = _m.hypot(mm[0], mm[1]) or 60.3
+        ring = [(_m.cos(a)*ring_r, _m.sin(a)*ring_r, 0.0) for a in [2*_m.pi*i/72 for i in range(73)]]
+        fig.add_trace(go.Scatter3d(x=[r[0] for r in ring], y=[r[1] for r in ring], z=[r[2] for r in ring],
+                                   mode="lines", name="moon_ring", line=dict(color="#cdd6e4", width=1), showlegend=False))
+        fig.add_trace(go.Scatter3d(x=[mm[0]], y=[mm[1]], z=[mm[2]], mode="markers", name="moon_marker",
+                                   marker=dict(size=5, color="#e8eef5"), showlegend=False,
+                                   text=["Moon ~60.3 R_E"], hovertemplate="Moon %{text}"))
     fig.update_layout(title=f"Telemetry Cockpit — P_dyn={scene.get('p_dyn_npa')} nPa, R_mp={scene.get('r_mp_re')} R_E",
                       showlegend=True, legend=dict(title="Orange=magnetopause · green/dashed=shock/open lines", x=0.5, y=0.02, orientation="h", xanchor="center", yanchor="bottom", font=dict(size=10)),
                       paper_bgcolor="#05070d", plot_bgcolor="#05070d",

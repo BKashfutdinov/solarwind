@@ -5,6 +5,7 @@ FastAPI (uvicorn) serving Plotly 3D HTML. Backend: ``application.scene_builder``
 (or: ``uvicorn solarwind.interfaces.web.app:app --host 0.0.0.0 --port 8003``).
 """
 import json, math, os
+from datetime import datetime as _dt
 
 from fastapi import FastAPI, Query, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -54,7 +55,7 @@ def _fmt_timestamp_utc(ts):
     """ISO timestamp -> HH:MM:SS UTC (no microseconds)."""
     try:
         from datetime import datetime
-        dt = datetime.fromisoformat(str(ts))
+        dt = _dt.fromisoformat(str(ts))
         return dt.strftime("%H:%M:%S") + " UTC"
     except Exception:
         return str(ts)
@@ -138,7 +139,21 @@ footer{{padding:4px 12px;color:#9ab;font-size:12px}}
 <span class="metric" title="Dst exact: {scene.get('dst_nt', 0)} nT">Dst <b id="m-dst">{dtdisp}</b> nT</span>
 <span id="m-time">{_fmt_timestamp_utc(scene.get("timestamp_utc", ""))}</span>
 <span id="caption" title="Drivers measured at L1 (NOAA SWPC RTSW); boundaries and regimes computed in GSM relative to Earth centre using current R_mp.">L1 measurement point -&gt; GSM calculation</span>
-<button id="btn-tle">TLE</button><button id="btn-window">Window</button><button id="btn-refresh">Refresh</button>
+<label style="white-space:nowrap">Orbit <select id="orbit-selector" aria-label="Orbit selector">
+<option value="vanguard"{{" selected" if scene.get("tle_preset")=="vanguard" else ""}}>Vanguard-1 TLE</option>
+<option value="low_inclination"{{" selected" if scene.get("tle_preset")=="low_inclination" else ""}}>Low Inclination TLE</option>
+<option value="iss"{{" selected" if scene.get("tle_preset")=="iss" else ""}}>ISS/LEO ~420km TLE</option>
+<option value="lunar_transfer"{{" selected" if scene.get("tle_preset")=="lunar_transfer" else ""}}>Lunar Transfer TLI ~60 R_E</option></select></label>
+<label style="white-space:nowrap">Window <select id="window-selector" aria-label="Window selector">
+<option value="30" data-kind="tle"{{" selected" if scene.get("window_min")==30 else ""}}>30 min</option>
+<option value="120" data-kind="tle"{{" selected" if scene.get("window_min")==120 else ""}}>120 min</option>
+<option value="360" data-kind="tle"{{" selected" if scene.get("window_min")==360 else ""}}>360 min</option>
+<option value="24" data-kind="lunar" data-hours="1"{{" selected" if scene.get("window_min")==1440 else ""}}>24 h</option>
+<option value="72" data-kind="lunar" data-hours="1"{{" selected" if scene.get("window_min")==4320 else ""}}>72 h</option>
+<option value="120" data-kind="lunar" data-hours="1"{{" selected" if scene.get("window_min")==7200 else ""}}>120 h</option></select></label>
+<label style="white-space:nowrap">Scale <select id="scale-switch" aria-label="Scale switch">
+<option value="auto" selected>Auto</option><option value="leo">LEO</option><option value="lunar">Lunar</option></select></label>
+<button id="btn-refresh">Refresh</button>
 </header>
 <div id="legend-row" aria-label="Legend"><span><span style="color:#ff8c1a">■</span> Magnetopause (orange)</span><span><span style="color:#2fd67e">■</span> Bow shock / open field lines (green, dashed)</span><span><span style="color:#ffd166">■</span> Radiation belts (yellow, dashed)</span><span><span style="color:#4fc3f7">■</span> Magnetosheath / solar wind</span></div>
 <main>
@@ -147,6 +162,7 @@ footer{{padding:4px 12px;color:#9ab;font-size:12px}}
 <h3>REGIME</h3><div id="regime">—</div>
 <h3>MLT</h3><div id="mlt">—</div>
 <h3>ALT</h3><div id="alt">r_re = <span id="r-re">—</span> R_E &middot; alt_km &approx; <span id="alt-km">—</span> km</div>
+<h3>TLE</h3><label>Ephemeris: <select id="tle-control" aria-label="TLE control"{{" disabled" if scene.get("orbit_kind")=="lunar_transfer" else ""}}><option>{{scene.get("ephemeris_label") or scene.get("tle_preset") or "TLE"}}</option></select></label>{'<span id="tle-hint">SGP4 not used for TLI</span>' if scene.get("orbit_kind")=="lunar_transfer" else ''}
 <h3>LAYERS</h3>
 <label><input type="checkbox" data-layer="earth" checked> Earth</label>
 <label><input type="checkbox" data-layer="magnetopause" checked> Magnetopause</label>
@@ -166,7 +182,7 @@ footer{{padding:4px 12px;color:#9ab;font-size:12px}}
 <polyline points="{_svg_path(pts(sl_xz.get('magnetopause', {}), 'z'), scale=scale2d)}" fill="none" stroke="#ff8c1a" stroke-width="2"/>
 <polyline points="{_svg_path(pts(sl_xz.get('bow_shock', {}), 'z'), scale=scale2d)}" fill="none" stroke="#2fd67e" stroke-width="1.5" stroke-dasharray="4 3"/>
 <circle cx="450" cy="180" r="{scale2d:.1f}" fill="rgba(30,100,180,0.5)" stroke="#8fd7ff"/>
-<text x="8" y="14" fill="#8fd7ff">+Z North</text><text x="892" y="14" text-anchor="end" fill="#8fd7ff">+X Sun</text>
+<text x="8" y="14" fill="#8fd7ff">+Z North (X=0 terminator)</text><text x="892" y="14" text-anchor="end" fill="#8fd7ff">+X Sun</text>
 </g>
 <g id="slice-xy-g" style="display:none">
 {poly(sl_xy.get('bow_shock', {}), 'y', 'rgba(79,195,247,0.18)')}{poly(sl_xy.get('magnetopause', {}), 'y', 'rgba(47,214,126,0.18)')}<rect x="{450.0-20*scale2d:.1f}" y="{180.0-scale2d:.1f}" width="{12*scale2d:.1f}" height="{2*scale2d:.1f}" fill="rgba(255,90,90,0.25)"/>
@@ -181,7 +197,7 @@ footer{{padding:4px 12px;color:#9ab;font-size:12px}}
 <polyline points="{_svg_path(list(zip(sl_yz.get("magnetopause", {}).get("y", []), sl_yz.get("magnetopause", {}).get("z", []))), scale=scale2d)}" fill="none" stroke="#ff8c1a" stroke-width="2"/>
 <polyline points="{_svg_path(list(zip(sl_yz.get("bow_shock", {}).get("y", []), sl_yz.get("bow_shock", {}).get("z", []))), scale=scale2d)}" fill="none" stroke="#2fd67e" stroke-width="1.5" stroke-dasharray="4 3"/>
 <circle cx="450" cy="180" r="{scale2d:.1f}" fill="rgba(30,100,180,0.5)" stroke="#8fd7ff"/>
-<text x="8" y="14" fill="#8fd7ff">+Z North (X=0 terminator)</text><text x="892" y="14" text-anchor="end" fill="#8fd7ff">+Y Dusk</text>
+<text x="8" y="14" fill="#8fd7ff">+Z North</text><text x="892" y="14" text-anchor="end" fill="#8fd7ff">+Y Dusk</text>
 </g>
 <line id="vel2d" x1="450" y1="180" x2="450" y2="180" stroke="#ff5a5a" stroke-width="2"/>
 <circle id="sat2d" cx="450" cy="180" r="5" fill="#ff5a5a"/>
@@ -192,6 +208,7 @@ footer{{padding:4px 12px;color:#9ab;font-size:12px}}
 </main>
 </div>
 <div id="timeline">
+<span id="timeline-label">T+0h .. T+{(int((_dt.fromisoformat(orb[-1]["time"])-_dt.fromisoformat(orb[0]["time"])).total_seconds()//3600) if orb and len(orb)>1 else 0)}h</span>
 <button id="play">Play</button><button id="pause">Pause</button>
 <input type="range" id="scrub" min="0" max="{max(len(orb)-1, 0)}" value="{now_idx}" step="1">
 <span id="current-time-regime">{initial_time} &middot; {now_p.get('regime', '')}</span>
@@ -226,7 +243,7 @@ function update(i){{ if(!orb.length || !Number.isInteger(i)) return;
  const altRe=(p.alt_re!==undefined && p.alt_re!==null && p.alt_re!=='') ? Number(p.alt_re)
    : (rRe!==null ? rRe-1.0 : null);
  if(altRe!==null && Number.isFinite(altRe)) document.getElementById('alt-km').textContent=Math.round(altRe*6378.135);
- if(p.time) document.getElementById('current-time-regime').textContent=fmtTime(p.time)+' · '+p.regime;
+ if(p.time){{document.getElementById('current-time-regime').textContent=fmtTime(p.time)+' · '+p.regime; const tl=document.getElementById('timeline-label'); if(tl&&orb.length>1){{const hrs=(new Date(p.time)-new Date(orb[0].time))/3600000; tl.textContent=(hrs>=24?('T+'+Math.round(hrs/24)+'d '+Math.round(hrs%24)+'h'):('T+'+Math.round(hrs)+'h'));}}}}
  const g=gd(); if(g&&window.Plotly){{
    let ii=findTrace('NOW'); if(ii>=0) Plotly.restyle(g,{{x:[p.gsm_re[0]],y:[p.gsm_re[1]],z:[p.gsm_re[2]],text:[p.time+' MLT '+(p.mlt!==undefined?p.mlt:p.mlt_h)+' '+p.regime]}},[ii]);
    let vi=findTrace('velocity'); if(vi>=0&&p.velocity_gsm_kms){{
@@ -262,10 +279,24 @@ async function refetch(params){{const r=await fetch('/api/scene?'+params); const
  const scrub=document.getElementById('scrub'); scrub.max=Math.max(orb.length-1,0); scrub.value=0;
  if(timer){{clearInterval(timer); timer=null;}}
  update(0);}}
-document.getElementById('btn-refresh').addEventListener('click',()=>refetch('tle_preset='+encodeURIComponent(scene.tle_preset||'vanguard')+'&window_minutes='+(scene.window_min||30)));
-document.getElementById('btn-tle').addEventListener('click',()=>refetch('tle_preset='+(scene.tle_preset==='vanguard'?'low_inclination':'vanguard')+'&window_minutes='+(scene.window_min||30)));
-document.getElementById('btn-window').addEventListener('click',()=>{{const w=scene.window_min===30?120:(scene.window_min===120?360:30);
- refetch('tle_preset='+encodeURIComponent(scene.tle_preset||'vanguard')+'&window_minutes='+w);}});
+document.getElementById('btn-refresh').addEventListener('click',()=>refetch(currentParams()));
+function currentParams(){{const sel=document.getElementById('orbit-selector'); const preset=sel?sel.value:(scene.tle_preset||'vanguard');
+ const kind=preset==='lunar_transfer'?'lunar_transfer':'tle';
+ const wsel=document.getElementById('window-selector'); let w=wsel?wsel.value:String(scene.window_min||30);
+ if(kind==='lunar_transfer'){{ if(!wsel||wsel.value==='30'||wsel.value==='120'||wsel.value==='360') w='24'; return 'tle_preset='+encodeURIComponent(preset)+'&window_hours='+w; }}
+ return 'tle_preset='+encodeURIComponent(preset)+'&window_minutes='+w;}}
+function syncWindowForOrbit(){{const sel=document.getElementById('orbit-selector'); const preset=sel?sel.value:(scene.tle_preset||'vanguard');
+ const wsel=document.getElementById('window-selector');
+ if(preset==='lunar_transfer'){{ if(wsel && ['30','120','360'].includes(wsel.value)) wsel.value='24'; }}
+ else {{ if(wsel && ['24','72','120'].includes(wsel.value)) wsel.value='30'; }}
+ const scale=document.getElementById('scale-switch'); if(scale) scale.value=preset==='lunar_transfer'?'lunar':'auto';}}
+document.getElementById('orbit-selector').addEventListener('change',()=>{{syncWindowForOrbit(); refetch(currentParams());}});
+document.getElementById('window-selector').addEventListener('change',()=>refetch(currentParams()));
+document.getElementById('scale-switch').addEventListener('change',e=>{{const g=gd(); if(!g||!window.Plotly) return; const mode=e.target.value;
+ const rng=mode==='lunar'?[[-75,25],[-65,65]]:mode==='leo'?[[-15,15],[-15,15]]:[[-75,25],[-65,65]];
+ if(mode==='auto' && scene.orbit_kind==='lunar_transfer') rng=[[-75,25],[-65,65]];
+ if(mode==='auto') rng=[[-25,16],[-16,16]];
+ Plotly.relayout(g,{{'scene.xaxis.range':rng[0],'scene.yaxis.range':rng[1],'scene.zaxis.range':rng[1]}},0);}});
 update(idx);
 </script></body></html>"""
 @app.get("/", response_class=HTMLResponse)
