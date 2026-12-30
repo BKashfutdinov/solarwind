@@ -35,7 +35,7 @@ def scene(n_lines: int = Query(8, ge=1, le=32),
         tle_for_preset(tle_preset)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return serialize_scene(build_scene(tle_preset=tle_preset, window_min=window_minutes, n_lines=n_lines))
+    return serialize_scene(build_scene(drivers_provider=fetch_drivers, tle_preset=tle_preset, window_min=window_minutes, n_lines=n_lines))
 
 def _fmt_timestamp_utc(ts):
     """ISO timestamp -> HH:MM:SS UTC (no microseconds)."""
@@ -233,7 +233,7 @@ def index(tle_preset: str = Query("vanguard"), window_minutes: int = Query(30, g
         tle_for_preset(tle_preset)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    scene = serialize_scene(build_scene(tle_preset=tle_preset, window_min=window_minutes))
+    scene = serialize_scene(build_scene(drivers_provider=fetch_drivers, tle_preset=tle_preset, window_min=window_minutes))
     return _cockpit_html(scene)
 
 if __name__ == "__main__":

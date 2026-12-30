@@ -17,3 +17,14 @@ def test_run_accepts_provider(capsys):
 def test_run_requires_inputs():
     with pytest.raises(ValueError):
         live_point.run()
+
+from solarwind.application import scene_builder as sb
+import pytest as _pytest
+
+def test_build_scene_requires_drivers():
+    with _pytest.raises(ValueError):
+        sb.build_scene(window_min=30)
+
+def test_build_scene_accepts_drivers_provider():
+    s = sb.build_scene(drivers_provider=lambda: {"n_cm3": 5.0, "v_kms": 400.0, "bx": 0.0, "by": 0.0, "bz": -2.0, "live": True}, window_min=30)
+    assert s.live is True and s.bz_gsm_nt == -2.0 and s.p_dyn_npa > 0

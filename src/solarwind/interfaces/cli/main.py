@@ -19,6 +19,7 @@ from solarwind.infrastructure.viz.plot2d import plot_slice
 from solarwind.infrastructure.viz.plot3d import build_figure
 from solarwind.application.scene_builder import build_scene
 from solarwind.infrastructure.ingest.swpc import fetch_wind, fetch_mag
+from solarwind.infrastructure.ingest.drivers import fetch_drivers
 from solarwind.interfaces.web.schemas import serialize_scene
 
 
@@ -58,12 +59,12 @@ def cmd_plot2d(args):
 
 def cmd_plot3d(args):
     if args.json:
-        scene = serialize_scene(build_scene())
+        scene = serialize_scene(build_scene(drivers=fetch_drivers()))
         with open(args.out, "w", encoding="utf-8") as f:
             json.dump(scene, f, indent=2, default=str)
         print(f"saved {args.out}")
     else:
-        fig = build_figure()
+        fig = build_figure(drivers=fetch_drivers())
         html = fig.to_html(full_html=True, include_plotlyjs="cdn")
         with open(args.out, "w", encoding="utf-8") as f:
             f.write(html)

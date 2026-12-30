@@ -10,10 +10,10 @@ from solarwind.interfaces.web.schemas import serialize_scene
 def client():
     return TestClient(web.app)
 
-def test_build_scene_new_fields(monkeypatch):
-    monkeypatch.setattr(plot3d, "fetch_drivers", lambda: {
-        "n_cm3": 5.0, "v_kms": 400.0, "bx": 0.0, "by": 0.0, "bz": -2.0, "live": True})
-    s = serialize_scene(plot3d.build_scene(window_min=30))
+def test_build_scene_new_fields():
+    s = serialize_scene(plot3d.build_scene(
+        drivers_provider=lambda: {"n_cm3": 5.0, "v_kms": 400.0, "bx": 0.0, "by": 0.0, "bz": -2.0, "live": True},
+        window_min=30))
     assert isinstance(s["timestamp_utc"], str) and "T" in s["timestamp_utc"]
     assert s["live"] is True
     assert s["r_mp_re"] > 0 and s["p_dyn_npa"] > 0
