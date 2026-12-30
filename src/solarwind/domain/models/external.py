@@ -67,6 +67,8 @@ def _check_finite(name, value):
     return value
 
 
+_NEUTRAL_WIDTH = 0.25  # R_E: Bz lobe field transitions smoothly across z=0 (no sign jump)
+
 def _validate_inputs(p_dyn=None, dst=None, imf=None, position=None):
     if p_dyn is not None:
         _check_finite("p_dyn", p_dyn)
@@ -85,7 +87,7 @@ def _validate_inputs(p_dyn=None, dst=None, imf=None, position=None):
     if position is not None:
         for name, v in zip(("x", "y", "z"), position):
             _check_finite(name, v)
-        if position == (0.0, 0.0, 0.0):
+        if math.sqrt(sum(v * v for v in position)) < 1e-12:
             raise ValueError("field undefined at the origin")
 
 
@@ -124,9 +126,11 @@ def ring_current_field(x, y, z, dst_nt):
 def tail_sheet_field(x, y, z, imf):
     """Tail-sheet (neutral-sheet / lobe) field (Bx, By, Bz) in nT.
 
-    ``imf`` is ``(Bx, By, Bz)`` in nT.  ``Bz`` flips sign across
-    the sheet (``z = 0``) and grows tailward and with southward IMF;
-    ``By`` follows the IMF ``By`` with a tailward twist factor.
+    ``imf`` is ``(Bx, By, Bz)`` in nT.  ``Bz`` transitions smoothly
+    across the neutral sheet (``z = 0``) via ``tanh(z / _NEUTRAL_WIDTH)``
+    (no discontinuous sign jump at ``z == 0``); it grows tailward
+    and with southward IMF.  ``By`` follows the IMF ``By`` with a
+    tailward twist factor.
     """
     _validate_inputs(imf=imf, position=(x, y, z))
     bx, by, bz = imf
@@ -138,13 +142,11 @@ def tail_sheet_field(x, y, z, imf):
         1.0 + 0.2 * max(0.0, -bz) / 5.0
     )
     bt *= weight
-    if z == 0.0:
-        bz_tail = 0.0
-    else:
-        bz_tail = -math.copysign(bt, z)
+    # Smooth neutral-sheet transition: tanh(z/width) -> 0 at z=0, -> +/-1 far.
+    bz_tail = -bt * math.tanh(z / _NEUTRAL_WIDTH)
     rho = math.hypot(x, y)
     # Field lines bend tailward away from the sheet; Bx vanishes on it.
-    bx_tail = -0.5 * bt * (z / math.hypot(rho, z)) if z != 0.0 else 0.0
+    bx_tail = -0.5 * bt * (z / math.hypot(rho, z)) if math.hypot(rho, z) else 0.0
     # Twist: By fraction of IMF By grows tailward, capped at 0.8.
     twist = min(0.8, 0.3 + 0.1 * max(0.0, -x - 5.0) / 10.0)
     by_tail = by * twist * weight

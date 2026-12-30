@@ -43,6 +43,7 @@ def test_drivers_live(client, monkeypatch):
 
 def _mock_scene(monkeypatch, captured):
     def fake_build_scene(*args, **kw):
+        captured["build_scene_kw"] = kw
         return {"drivers": {"n_cm3": 5.0, "v_kms": 400.0, "bx": 0.0, "by": 0.0, "bz": 0.0},
                 "field_lines": ["default"]}
     def fake_field_lines(drivers, n_lines=8, **kw):
@@ -58,7 +59,7 @@ def test_scene_default(client, monkeypatch):
     resp = client.get("/api/scene")
     assert resp.status_code == 200
     assert resp.json()["field_lines"] == ["default"]
-    assert captured == {}  # n_lines==8 uses build_scene default
+    assert captured["build_scene_kw"].get("n_lines") == 8
 
 
 @pytest.mark.parametrize("n", [1, 2, 8, 31, 32])
@@ -67,9 +68,9 @@ def test_scene_n_lines_boundaries_valid(client, monkeypatch, n):
     _mock_scene(monkeypatch, captured)
     resp = client.get(f"/api/scene?n_lines={n}")
     assert resp.status_code == 200
-    if n != 8:
-        assert captured["n_lines"] == n
-        assert resp.json()["field_lines"] == [f"line-{n}"]
+    # Single computation: route passes n_lines to build_scene once; no re-trace.
+    assert captured["build_scene_kw"].get("n_lines") == n
+    assert resp.json()["field_lines"] == ["default"]
 
 
 @pytest.mark.parametrize("n", [0, -1, 33, 100])

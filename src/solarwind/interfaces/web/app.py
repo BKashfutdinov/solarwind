@@ -10,11 +10,9 @@ from fastapi import FastAPI, Query, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse
 from solarwind.application.scene_builder import (build_scene, fetch_drivers, field_lines, field_line_meta, WINDOW_MINUTES, tle_for_preset)
 from solarwind.infrastructure.viz.cross_section import build_cross_section
+from solarwind.infrastructure.viz.plot3d import build_figure_html
 
 app = FastAPI(title="Telemetry Cockpit", version="1.0")
-
-REGIME_COLORS = {"magnetosphere": "#2fd67e", "magnetotail_or_sheath": "#ff8c1a",
-                 "solar_wind": "#4fc3f7", "inside_earth": "#ff5a5a"}
 
 @app.get("/health")
 def health():
@@ -34,16 +32,16 @@ def scene(n_lines: int = Query(8, ge=1, le=32),
         tle_for_preset(tle_preset)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    data = build_scene(tle_preset=tle_preset, window_min=window_minutes, n_lines=n_lines)
-    if n_lines != 8:
-        from solarwind.application.scene_builder import field_lines
-        data["field_lines"] = field_lines(data["drivers"], n_lines=n_lines)
-        try:
-            from solarwind.application.scene_builder import field_line_meta
-            data["field_line_meta"] = field_line_meta(data["drivers"], n_lines=n_lines)
-        except Exception:
-            pass
-    return data
+    return build_scene(tle_preset=tle_preset, window_min=window_minutes, n_lines=n_lines)
+
+def _fmt_timestamp_utc(ts):
+    """ISO timestamp -> HH:MM:SS UTC (fallback: raw string)."""
+    try:
+        from datetime import datetime
+        dt = datetime.fromisoformat(str(ts))
+        return dt.strftime("%H:%M:%S") + " UTC"
+    except Exception:
+        return str(ts)
 
 @app.get("/api/cross-section")
 def cross_section(plane: str = Query("xz"),
@@ -63,15 +61,13 @@ def _svg_path(points, scale=55, cx=120, cy=120):
     return " ".join(f"{cx + x*scale:.1f},{cy - z*scale:.1f}" for x, z in points)
 
 def _cockpit_html(scene):
-    import plotly.graph_objects as go  # noqa
-    try:
-        fig_html = build_figure_html(scene)
-    except Exception:
-        fig_html = build_figure_html(scene, include_plotlyjs="cdn")
+    fig_html = build_figure_html(scene)
     sl = scene.get("slice_xz", {})
     mp = sl.get("magnetopause", {}); bs = sl.get("bow_shock", {})
     mp_pts = list(zip(mp.get("x", []), mp.get("z", [])))
     bs_pts = list(zip(bs.get("x", []), bs.get("z", [])))
+    r_bs = max((math.hypot(x, z) for x, z in zip(bs.get("x", []), bs.get("z", []))), default=0.0)
+    scale2d = 120.0 / max(r_bs, 15.0)  # dynamic: max(r_bs, 15) R_E fits in 240px
     orb = scene.get("orbit", [])
     now_idx = max(range(len(orb)), key=lambda i: orb[i]["time"] <= scene.get("timestamp_utc", "")) if orb else 0
     # Actually choose last point at/before timestamp (string compare works for ISO)
@@ -104,7 +100,7 @@ input[type=range]{{width:100%}}
 <span class="metric">R_mp <b id="m-rmp">{scene.get('r_mp_re')}</b> R_E</span>
 <span class="metric">Bz <b id="m-bz">{scene.get('bz_gsm_nt')}</b> nT</span>
 <span class="metric">Dst <b id="m-dst">{scene.get('dst_nt', 0)}</b> nT</span>
-<span id="m-time">{scene.get('timestamp_utc')}</span>
+<span id="m-time">{_fmt_timestamp_utc(scene.get("timestamp_utc", ""))}</span>
 <button id="btn-tle">TLE</button>
 <button id="btn-window">Window</button>
 <button id="btn-refresh">Refresh</button>
@@ -117,6 +113,8 @@ input[type=range]{{width:100%}}
 <h3>REGIME / STATUS</h3><div id="regime">—</div>
 <h3>MLT</h3><div id="mlt">—</div>
 <h3>Alt (R_E)</h3><div id="alt">—</div>
+<h3>r (R_E)</h3><div id="r-re">—</div>
+<h3>Alt (km)</h3><div id="alt-km">—</div>
 <h3>LAYERS</h3>
 <label><input type="checkbox" data-layer="earth" checked> Earth</label>
 <label><input type="checkbox" data-layer="magnetopause" checked> Magnetopause</label>
@@ -126,9 +124,9 @@ input[type=range]{{width:100%}}
 <label><input type="checkbox" data-layer="dipole" checked> Dipole axis</label>
 <h3>2D X-Z slice</h3>
 <svg id="slice2d" viewBox="0 0 240 240" width="240" height="240" style="background:#05070d;border:1px solid #223">
-<polyline points="{_svg_path(mp_pts)}" fill="none" stroke="#ff8c1a" stroke-width="2"/>
-<polyline points="{_svg_path(bs_pts)}" fill="none" stroke="#2fd67e" stroke-width="1.5" stroke-dasharray="4 3"/>
-<circle cx="120" cy="120" r="55" fill="rgba(30,100,180,0.5)" stroke="#8fd7ff"/>
+<polyline points="{_svg_path(mp_pts, scale=scale2d)}" fill="none" stroke="#ff8c1a" stroke-width="2"/>
+<polyline points="{_svg_path(bs_pts, scale=scale2d)}" fill="none" stroke="#2fd67e" stroke-width="1.5" stroke-dasharray="4 3"/>
+<circle cx="120" cy="120" r="{scale2d:.1f}" fill="rgba(30,100,180,0.5)" stroke="#8fd7ff"/>
 <line id="vel2d" x1="120" y1="120" x2="120" y2="120" stroke="#ff5a5a" stroke-width="2"/>
 <circle id="sat2d" cx="120" cy="120" r="5" fill="#ff5a5a"/>
 <text x="8" y="14" fill="#8fd7ff">+X Sun</text><text x="8" y="235" fill="#8fd7ff">+Z North</text>
@@ -156,6 +154,7 @@ function update(i){{ if(!orb.length) return; idx=Math.max(0,Math.min(orb.length-
  document.getElementById('regime').textContent=p.regime;
  document.getElementById('mlt').textContent=(p.mlt_h!==undefined?p.mlt_h:p.mlt)+' h';
  document.getElementById('alt').textContent=p.alt_re;
+ document.getElementById('r-re').textContent=p.r_re; document.getElementById('alt-km').textContent=(p.alt_re!==undefined?p.alt_re*6378.135:null);
  document.getElementById('scrub-label').textContent=p.time+'  '+p.regime;
  const g=gd(); if(g&&window.Plotly){{
    let ii=findTrace('NOW'); if(ii>=0) Plotly.restyle(g,{{x:[p.gsm_re[0]],y:[p.gsm_re[1]],z:[p.gsm_re[2]],text:[p.time+' MLT '+p.mlt_h+' '+p.regime]}},[ii]);
@@ -163,10 +162,10 @@ function update(i){{ if(!orb.length) return; idx=Math.max(0,Math.min(orb.length-
      const v=p.velocity_gsm_kms, s=0.05;
      Plotly.restyle(g,{{x:[p.gsm_re[0],p.gsm_re[0]+v[0]*s],y:[p.gsm_re[1],p.gsm_re[1]+v[1]*s],z:[p.gsm_re[2],p.gsm_re[2]+v[2]*s]}},[vi]);}}
  }}
- const sat=document.getElementById('sat2d'); if(sat){{sat.setAttribute('cx',120+p.gsm_re[0]*55); sat.setAttribute('cy',120-p.gsm_re[2]*55);}}
+ const sat=document.getElementById('sat2d'); if(sat){{sat.setAttribute('cx',120+p.gsm_re[0]*{scale2d}); sat.setAttribute('cy',120-p.gsm_re[2]*{scale2d});}}
  const vel=document.getElementById('vel2d'); if(vel&&p.velocity_gsm_kms){{
-   vel.setAttribute('x1',120+p.gsm_re[0]*55); vel.setAttribute('y1',120-p.gsm_re[2]*55);
-   vel.setAttribute('x2',120+(p.gsm_re[0]+p.velocity_gsm_kms[0]*0.05)*55); vel.setAttribute('y2',120-(p.gsm_re[2]+p.velocity_gsm_kms[2]*0.05)*55);}}
+   vel.setAttribute('x1',120+p.gsm_re[0]*{scale2d}); vel.setAttribute('y1',120-p.gsm_re[2]*{scale2d});
+   vel.setAttribute('x2',120+(p.gsm_re[0]+p.velocity_gsm_kms[0]*0.05)*{scale2d}); vel.setAttribute('y2',120-(p.gsm_re[2]+p.velocity_gsm_kms[2]*0.05)*{scale2d});}}
 }}
 document.getElementById('scrub').addEventListener('input',e=>update(parseInt(e.target.value,10)));
 document.getElementById('play').addEventListener('click',()=>{{if(timer) return; timer=setInterval(()=>update(idx+1>=orb.length?0:idx+1),500);}});
@@ -176,12 +175,18 @@ document.querySelectorAll('[data-layer]').forEach(cb=>cb.addEventListener('chang
  const idxs=g.data.map((t,i)=>t.name.startsWith(cb.dataset.layer)?i:-1).filter(i=>i>=0);
  if(idxs.length) Plotly.restyle(g,{{visible:cb.checked}},idxs);}}));
 async function refetch(params){{const r=await fetch('/api/scene?'+params); const d=await r.json();
+ // Targeted JSON refresh (no page reload): replace scene state, rebuild orbit/scrub,
+ // and update header metrics in place. 3D figure is rebuilt via build_figure_html
+ // server-side on next page load; here we update only client state that JSON carries.
+ scene=d; orb=d.orbit||[]; idx=0;
+ document.getElementById('scene-data').textContent=JSON.stringify(d);
  document.getElementById('badge').textContent=d.live?'LIVE':'FALLBACK';
  document.getElementById('m-pdyn').textContent=d.p_dyn_npa; document.getElementById('m-rmp').textContent=d.r_mp_re;
  document.getElementById('m-bz').textContent=d.bz_gsm_nt; document.getElementById('m-dst').textContent=d.dst_nt;
  document.getElementById('m-time').textContent=d.timestamp_utc;
- // orbit is re-fetched via full reload for 3D/2D consistency; keep header update client-side only
- location.search='?'+params;}}
+ const scrub=document.getElementById('scrub'); scrub.max=Math.max(orb.length-1,0); scrub.value=0;
+ if(timer){{clearInterval(timer); timer=null;}}
+ update(0);}}
 document.getElementById('btn-refresh').addEventListener('click',()=>refetch('tle_preset='+encodeURIComponent(scene.tle_preset||'vanguard')+'&window_minutes='+(scene.window_min||30)));
 document.getElementById('btn-tle').addEventListener('click',()=>refetch('tle_preset='+(scene.tle_preset==='vanguard'?'low_inclination':'vanguard')+'&window_minutes='+(scene.window_min||30)));
 document.getElementById('btn-window').addEventListener('click',()=>{{const w=scene.window_min===30?120:(scene.window_min===120?360:30);
@@ -201,77 +206,6 @@ document.getElementById('btn-plane-xy-2').addEventListener('click',()=>showCross
 showCrossSection('xz');
 update(idx);
 </script></body></html>"""
-
-def build_figure_html(scene, include_plotlyjs="local"):
-    import plotly.graph_objects as go
-    fig = go.Figure()
-    def surf(name, colour, opacity):
-        if name in scene:
-            x, y, z = scene[name]
-            fig.add_trace(go.Surface(x=x, y=y, z=z, colorscale=[[0, colour], [1, colour]],
-                                     opacity=opacity, showscale=False, name=name))
-    surf("earth", "rgba(30,100,180,0.55)", 0.55)
-    surf("magnetopause", "rgba(255,120,40,0.35)", 0.35)
-    surf("bow_shock", "rgba(80,200,120,0.25)", 0.25)
-    fig.add_trace(go.Scatter3d(x=[0, 0], y=[0, 0], z=[-1.5, 1.5], mode="lines",
-                               name="dipole_axis", line=dict(color="white", dash="dash", width=2)))
-    meta = scene.get("field_line_meta", [])
-    for i, line in enumerate(scene.get("field_lines", [])):
-        m = meta[i] if i < len(meta) else {}
-        fig.add_trace(go.Scatter3d(x=[p[0] for p in line], y=[p[1] for p in line], z=[p[2] for p in line],
-                                   mode="lines", name=f"field_line_{i}",
-                                   line=dict(color=m.get("color", "cyan"), width=2, dash=m.get("dash", "solid"))))
-    orb = scene.get("orbit", [])
-    ts = scene.get("timestamp_utc", "")
-    past = [p for p in orb if p["time"] <= ts]; future = [p for p in orb if p["time"] > ts]
-    if past:
-        fig.add_trace(go.Scatter3d(x=[p["gsm_re"][0] for p in past], y=[p["gsm_re"][1] for p in past],
-                                   z=[p["gsm_re"][2] for p in past], mode="markers+lines",
-                                   name="orbit_past", marker=dict(size=3, color="rgba(120,120,120,0.6)"),
-                                   line=dict(color="rgba(120,120,120,0.6)", width=2)))
-    if future:
-        fig.add_trace(go.Scatter3d(x=[p["gsm_re"][0] for p in future], y=[p["gsm_re"][1] for p in future],
-                                   z=[p["gsm_re"][2] for p in future], mode="markers+lines",
-                                   name="orbit_future", marker=dict(size=3, color="gray"),
-                                   line=dict(color="gray", width=2, dash="dash")))
-    def _seg(run):
-        if len(run) >= 2:
-            fig.add_trace(go.Scatter3d(x=[p["gsm_re"][0] for p in run], y=[p["gsm_re"][1] for p in run],
-                                       z=[p["gsm_re"][2] for p in run], mode="lines",
-                                       name=f"orbit_segment_{run[0]['regime']}",
-                                       line=dict(color=REGIME_COLORS.get(run[0]["regime"], "yellow"), width=3)))
-    run = []
-    for p in orb:
-        if run and run[-1]["regime"] != p["regime"]:
-            _seg(run); run = []
-        run.append(p)
-    if run: _seg(run)
-    if orb:
-        now_idx = 0
-        for i, p in enumerate(orb):
-            if p["time"] <= ts: now_idx = i
-        np_ = orb[now_idx]
-        fig.add_trace(go.Scatter3d(x=[np_["gsm_re"][0]], y=[np_["gsm_re"][1]], z=[np_["gsm_re"][2]],
-                                   mode="markers", name="NOW", marker=dict(size=8, color="yellow"),
-                                   text=[f"{np_['time']} MLT {np_.get('mlt_h', np_.get('mlt'))} {np_['regime']}"]))
-        v = np_.get("velocity_gsm_kms", [0, 0, 0])
-        fig.add_trace(go.Scatter3d(x=[np_["gsm_re"][0], np_["gsm_re"][0] + v[0]*0.05],
-                                   y=[np_["gsm_re"][1], np_["gsm_re"][1] + v[1]*0.05],
-                                   z=[np_["gsm_re"][2], np_["gsm_re"][2] + v[2]*0.05],
-                                   mode="lines", name="velocity", line=dict(color="#ff5a5a", width=3)))
-    # bow-shock X-Z contour (y=0)
-    bs = scene.get("slice_xz", {}).get("bow_shock", {})
-    if bs.get("x"):
-        fig.add_trace(go.Scatter3d(x=bs["x"], y=[0]*len(bs["x"]), z=bs["z"], mode="lines",
-                                   name="bow_shock_contour", line=dict(color="#2fd67e", width=2)))
-    fig.update_layout(title=f"Telemetry Cockpit — P_dyn={scene.get('p_dyn_npa')} nPa, R_mp={scene.get('r_mp_re')} R_E",
-                      paper_bgcolor="#05070d", plot_bgcolor="#05070d",
-                      scene=dict(xaxis_title="+X Sun", yaxis_title="+Y Dusk", zaxis_title="+Z North",
-                                 aspectmode="data"), margin=dict(l=0, r=0, t=40, b=0))
-    try:
-        return fig.to_html(full_html=False, include_plotlyjs=include_plotlyjs)
-    except Exception:
-        return fig.to_html(full_html=False, include_plotlyjs="cdn")
 
 @app.get("/", response_class=HTMLResponse)
 def index(tle_preset: str = Query("vanguard"), window_minutes: int = Query(30, ge=30, le=360)):

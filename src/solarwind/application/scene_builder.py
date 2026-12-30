@@ -92,7 +92,8 @@ def _trace_one(params, seed, step=0.3, max_steps=160, r_min=1.05, r_max=35.0):
         return pts
     return list(reversed(walk(-1))) + [tuple(float(v) for v in seed)] + walk(1)
 
-def field_lines(drivers, n_lines=8, **kw):
+def _field_lines_and_meta(drivers, n_lines=8, **kw):
+    """Single trace: return (lines, meta) computed in one pass."""
     p_dyn = dynamic_pressure_npa(drivers["n_cm3"], drivers["v_kms"])
     params = ExternalFieldParams(imf=(drivers["bx"], drivers["by"], drivers["bz"]), p_dyn=p_dyn)
     lines = []; meta = []
@@ -110,23 +111,13 @@ def field_lines(drivers, n_lines=8, **kw):
             meta.append({"bz_nt": round(float(bz_mid), 4), "open": bool(is_open),
                          "color": "#ff8c1a" if bz_mid < 0 else "#2fd67e",
                          "dash": "dash" if is_open else "solid"})
-    return lines
+    return lines, meta
+
+def field_lines(drivers, n_lines=8, **kw):
+    return _field_lines_and_meta(drivers, n_lines=n_lines, **kw)[0]
+
 def field_line_meta(drivers, n_lines=8, **kw):
-    # Recompute meta aligned with field_lines (kept separate so build_scene
-    # can expose metadata without changing field_lines return contract).
-    lines = field_lines(drivers, n_lines=n_lines, **kw)
-    p_dyn = dynamic_pressure_npa(drivers["n_cm3"], drivers["v_kms"])
-    params = ExternalFieldParams(imf=(drivers["bx"], drivers["by"], drivers["bz"]), p_dyn=p_dyn)
-    out = []
-    for line in lines:
-        mid = line[len(line)//2]
-        bz_mid = total_field(mid[0], mid[1], mid[2], imf=params.imf, p_dyn=params.p_dyn)[2]
-        r_end = max(math.sqrt(sum(c*c for c in line[0])), math.sqrt(sum(c*c for c in line[-1])))
-        is_open = r_end >= 10.0
-        out.append({"bz_nt": round(float(bz_mid), 4), "open": bool(is_open),
-                    "color": "#ff8c1a" if bz_mid < 0 else "#2fd67e",
-                    "dash": "dash" if is_open else "solid"})
-    return out
+    return _field_lines_and_meta(drivers, n_lines=n_lines, **kw)[1]
 
 def orbit_track(tle=DEFAULT_TLE, now=None, window_min=30, step_min=2, r_mp=None, drivers=None):
     from solarwind.application.sim.sgp4_orbit import propagate_time_series
@@ -137,13 +128,14 @@ def orbit_track(tle=DEFAULT_TLE, now=None, window_min=30, step_min=2, r_mp=None,
     out = []
     for i, p in enumerate(pts):
         x, y, z = p.gsm_re
-        # GSM velocity (km/s) by finite difference of GSM positions.
+        # Interior: rotated ECI velocity (p.velocity_gsm_kms, via GSM basis).
+        # Endpoints: finite difference of GSM positions.
         if i == 0 and len(pts) > 1:
             dt_s = (pts[1].time - p.time).total_seconds(); d = tuple((pts[1].gsm_re[k]-p.gsm_re[k])*6378.135/dt_s for k in range(3))
         elif i == len(pts)-1 and len(pts) > 1:
             dt_s = (p.time - pts[i-1].time).total_seconds(); d = tuple((p.gsm_re[k]-pts[i-1].gsm_re[k])*6378.135/dt_s for k in range(3))
         else:
-            d = tuple(p.velocity_km_s[k] for k in range(3))
+            d = tuple(p.velocity_gsm_kms[k] for k in range(3))
         out.append({"time": p.time.isoformat(), "gsm": [round(v, 4) for v in (x, y, z)],
                     "gsm_re": [round(v, 4) for v in (x, y, z)],
                     "mlt": round(mlt_from_gsm(x, y), 3), "mlt_h": round(mlt_from_gsm(x, y), 3),
@@ -197,6 +189,7 @@ def build_scene(drivers=None, tle=DEFAULT_TLE, **kw):
     grids = surface_grids(p_dyn, drivers["bz"])
     def serialise(a): return np.round(a, 4).tolist()
     n_lines = kw.get("n_lines", 8)
+    field_lines_list, field_line_meta_list = _field_lines_and_meta(drivers, n_lines=n_lines)
     return {
         "timestamp_utc": now.isoformat(), "live": bool(drivers.get("live", False)),
         "dst_nt": round(float(drivers.get("dst_nt", 0.0)), 4),
@@ -205,8 +198,8 @@ def build_scene(drivers=None, tle=DEFAULT_TLE, **kw):
         "earth": [serialise(a) for a in earth_grid()],
         "magnetopause": [serialise(a) for a in grids["magnetopause"]],
         "bow_shock": [serialise(a) for a in grids["bow_shock"]],
-        "field_lines": field_lines(drivers, n_lines=n_lines),
-        "field_line_meta": field_line_meta(drivers, n_lines=n_lines),
+        "field_lines": field_lines_list,
+        "field_line_meta": field_line_meta_list,
         "slice_xz": slice_xz(p_dyn, drivers["bz"]),
         "window_min": window_min, "step_min": kw.get("step_min", step_for_window(window_min)),
         "tle_preset": kw.get("tle_preset", "vanguard"),
