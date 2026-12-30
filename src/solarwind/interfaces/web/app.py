@@ -9,6 +9,7 @@ import json, math, os
 from fastapi import FastAPI, Query, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse
 from solarwind.application.scene_builder import (build_scene, fetch_drivers, field_lines, field_line_meta, WINDOW_MINUTES, tle_for_preset)
+from solarwind.infrastructure.viz.cross_section import build_cross_section
 
 app = FastAPI(title="Telemetry Cockpit", version="1.0")
 
@@ -43,6 +44,20 @@ def scene(n_lines: int = Query(8, ge=1, le=32),
         except Exception:
             pass
     return data
+
+@app.get("/api/cross-section")
+def cross_section(plane: str = Query("xz"),
+                  p_dyn: float | None = Query(None),
+                  bz_nt: float | None = Query(None),
+                  n_lines: int = Query(8, ge=1, le=32)):
+    if plane not in ("xz", "xy"):
+        raise HTTPException(status_code=422, detail="plane must be 'xz' or 'xy'")
+    try:
+        if p_dyn is None and bz_nt is None:
+            return build_cross_section(plane, drivers=fetch_drivers(), n_lines=n_lines)
+        return build_cross_section(plane, p_dyn=p_dyn, bz_nt=bz_nt, n_lines=n_lines)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 def _svg_path(points, scale=55, cx=120, cy=120):
     return " ".join(f"{cx + x*scale:.1f},{cy - z*scale:.1f}" for x, z in points)
@@ -93,6 +108,8 @@ input[type=range]{{width:100%}}
 <button id="btn-tle">TLE</button>
 <button id="btn-window">Window</button>
 <button id="btn-refresh">Refresh</button>
+<button id="btn-plane-xz">X-Z plane</button>
+<button id="btn-plane-xy">X-Y plane</button>
 </header>
 <main>
 <div id="scene-wrap">{fig_html}</div>
@@ -118,6 +135,7 @@ input[type=range]{{width:100%}}
 </svg>
 </aside>
 </main>
+<div id="cross-section" style="padding:10px 14px;border-top:1px solid #223">Cross-section: <button id="btn-plane-xz-2">X-Z</button> <button id="btn-plane-xy-2">X-Y</button> <span id="cs-label">—</span><svg id="cs-svg" viewBox="0 0 240 240" width="240" height="240" style="background:#05070d;border:1px solid #223;display:block;margin-top:6px"></svg></div>
 <div id="timeline">
 <button id="play">Play</button>
 <button id="pause">Pause</button>
@@ -168,6 +186,19 @@ document.getElementById('btn-refresh').addEventListener('click',()=>refetch('tle
 document.getElementById('btn-tle').addEventListener('click',()=>refetch('tle_preset='+(scene.tle_preset==='vanguard'?'low_inclination':'vanguard')+'&window_minutes='+(scene.window_min||30)));
 document.getElementById('btn-window').addEventListener('click',()=>{{const w=scene.window_min===30?120:(scene.window_min===120?360:30);
  refetch('tle_preset='+encodeURIComponent(scene.tle_preset||'vanguard')+'&window_minutes='+w);}});
+async function showCrossSection(plane){{ const r=await fetch('/api/cross-section?plane='+plane); const d=await r.json();
+ document.getElementById('cs-label').textContent=d.plane+'  R_mp='+d.r_mp_re+' R_E  P_dyn='+d.p_dyn_npa+' nPa';
+ const svg=document.getElementById('cs-svg'); const axis=d.plane==='xz'?'z':'y';
+ const pts=(c)=>c.x.map((x,i)=>`${{120+x*5.5}},${{120-c[axis][i]*5.5}}`).join(' ');
+ svg.innerHTML=`<polyline points="${{pts(d.magnetopause)}}" fill="none" stroke="#ff8c1a" stroke-width="2"/><polyline points="${{pts(d.bow_shock)}}" fill="none" stroke="#2fd67e" stroke-width="1.5" stroke-dasharray="4 3"/><circle cx="120" cy="120" r="5.5" fill="rgba(30,100,180,0.5)" stroke="#8fd7ff"/>`+
+ d.radiation_belts.map(b=>`<polyline points="${{pts(b)}}" fill="none" stroke="#ffd166" stroke-width="1" stroke-dasharray="3 3"/>`).join('')+
+ d.field_lines.map(l=>`<polyline points="${{pts(l)}}" fill="none" stroke="cyan" stroke-width="1"/>`).join('')+
+ `<text x="8" y="14" fill="#8fd7ff">+X Sun</text><text x="8" y="235" fill="#8fd7ff">+${{axis.toUpperCase()}} ${{d.plane==='xz'?'North':'Dusk'}}</text>`; }}
+document.getElementById('btn-plane-xz').addEventListener('click',()=>showCrossSection('xz'));
+document.getElementById('btn-plane-xy').addEventListener('click',()=>showCrossSection('xy'));
+document.getElementById('btn-plane-xz-2').addEventListener('click',()=>showCrossSection('xz'));
+document.getElementById('btn-plane-xy-2').addEventListener('click',()=>showCrossSection('xy'));
+showCrossSection('xz');
 update(idx);
 </script></body></html>"""
 
