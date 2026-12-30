@@ -8,7 +8,7 @@ import json, math, os
 
 from fastapi import FastAPI, Query, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse
-from solarwind.application.scene_builder import build_scene, WINDOW_MINUTES, tle_for_preset
+from solarwind.application.scene_builder import build_scene, WINDOW_MINUTES, LUNAR_WINDOW_HOURS, ORBIT_PRESETS, orbit_kind_for_preset
 from solarwind.infrastructure.ingest.drivers import fetch_drivers
 from solarwind.interfaces.web.schemas import serialize_scene
 from solarwind.infrastructure.viz.plot3d import build_figure_html
@@ -28,13 +28,26 @@ def drivers():
 @app.get("/api/scene")
 def scene(n_lines: int = Query(8, ge=1, le=32),
           tle_preset: str = Query("vanguard"),
-          window_minutes: int = Query(30, ge=30, le=360)):
+          window_minutes: int = Query(30, ge=30, le=7200),
+          window_hours: int | None = Query(None),
+          orbit_kind: str | None = Query(None)):
+    if tle_preset not in ORBIT_PRESETS:
+        raise HTTPException(status_code=422, detail=f"unknown orbit preset {tle_preset!r}; choices: {sorted(ORBIT_PRESETS)}")
+    kind = ORBIT_PRESETS[tle_preset][0]
+    if orbit_kind is not None and orbit_kind not in ("tle", "lunar_transfer"):
+        raise HTTPException(status_code=422, detail="orbit_kind must be 'tle' or 'lunar_transfer'")
+    if orbit_kind is not None and orbit_kind != kind:
+        raise HTTPException(status_code=422, detail=f"orbit_kind {orbit_kind!r} does not match preset {tle_preset!r} ({kind})")
+    if kind == "lunar_transfer":
+        if window_hours is not None:
+            if window_hours not in LUNAR_WINDOW_HOURS:
+                raise HTTPException(status_code=422, detail=f"window_hours must be one of {LUNAR_WINDOW_HOURS}")
+            return serialize_scene(build_scene(drivers_provider=fetch_drivers, tle_preset=tle_preset, window_hours=window_hours, n_lines=n_lines))
+        if window_minutes not in (1440, 4320, 7200):
+            raise HTTPException(status_code=422, detail="lunar_transfer window_minutes must be one of (1440, 4320, 7200)")
+        return serialize_scene(build_scene(drivers_provider=fetch_drivers, tle_preset=tle_preset, window_min=window_minutes, n_lines=n_lines))
     if window_minutes not in WINDOW_MINUTES:
         raise HTTPException(status_code=422, detail=f"window_minutes must be one of {WINDOW_MINUTES}")
-    try:
-        tle_for_preset(tle_preset)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return serialize_scene(build_scene(drivers_provider=fetch_drivers, tle_preset=tle_preset, window_min=window_minutes, n_lines=n_lines))
 
 def _fmt_timestamp_utc(ts):
@@ -256,13 +269,23 @@ document.getElementById('btn-window').addEventListener('click',()=>{{const w=sce
 update(idx);
 </script></body></html>"""
 @app.get("/", response_class=HTMLResponse)
-def index(tle_preset: str = Query("vanguard"), window_minutes: int = Query(30, ge=30, le=360)):
+def index(tle_preset: str = Query("vanguard"), window_minutes: int = Query(30, ge=30, le=7200),
+          window_hours: int | None = Query(None)):
+    if tle_preset not in ORBIT_PRESETS:
+        raise HTTPException(status_code=422, detail=f"unknown orbit preset {tle_preset!r}; choices: {sorted(ORBIT_PRESETS)}")
+    kind = ORBIT_PRESETS[tle_preset][0]
+    if kind == "lunar_transfer":
+        if window_hours is not None:
+            if window_hours not in LUNAR_WINDOW_HOURS:
+                raise HTTPException(status_code=422, detail=f"window_hours must be one of {LUNAR_WINDOW_HOURS}")
+            scene = serialize_scene(build_scene(drivers_provider=fetch_drivers, tle_preset=tle_preset, window_hours=window_hours))
+            return _cockpit_html(scene)
+        if window_minutes not in (1440, 4320, 7200):
+            raise HTTPException(status_code=422, detail="lunar_transfer window_minutes must be one of (1440, 4320, 7200)")
+        scene = serialize_scene(build_scene(drivers_provider=fetch_drivers, tle_preset=tle_preset, window_min=window_minutes))
+        return _cockpit_html(scene)
     if window_minutes not in WINDOW_MINUTES:
         raise HTTPException(status_code=422, detail=f"window_minutes must be one of {WINDOW_MINUTES}")
-    try:
-        tle_for_preset(tle_preset)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
     scene = serialize_scene(build_scene(drivers_provider=fetch_drivers, tle_preset=tle_preset, window_min=window_minutes))
     return _cockpit_html(scene)
 

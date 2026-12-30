@@ -184,3 +184,8 @@ class Scene:
     step_min: int
     tle_preset: str
     orbit: tuple  # OrbitPointView
+    orbit_kind: str = "tle"
+    ephemeris_label: str = ""
+    suggested_window_minutes: int = 30
+    scene_range_re: float = 25.0
+    moon_marker_gsm: tuple | None = None

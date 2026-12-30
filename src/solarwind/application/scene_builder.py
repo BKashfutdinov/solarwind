@@ -44,6 +44,26 @@ TLE_PRESETS = {
         "1 00005U 58002B   00179.78495062  .00000023  00000-0  28098-4 0  4753\n"
         "2 00005  23.2682 348.7242 1859667 331.7664  19.3264 10.82419157413665"
     ),
+    "iss": (
+        "1 25544U 98067A   24001.50000000  .00000000  00000-0  00000-0  0  005\n"
+        "2 25544  51.6320  10.0000 0005000  90.0000 270.0000 15.50000000000004"
+    ),
+}
+ORBIT_PRESETS = {
+    "vanguard": ("tle", "Vanguard-1 TLE"),
+    "low_inclination": ("tle", "Low Inclination TLE"),
+    "iss": ("tle", "ISS/LEO ~420km TLE"),
+    "lunar_transfer": ("lunar_transfer", "Lunar Transfer TLI ~60 R_E"),
+}
+ORBIT_KINDS = ("tle", "lunar_transfer")
+# TLE windows are minutes; lunar windows are hours (window_min stores hours*60 internally in build_scene? No: window_min is minutes for TLE; for lunar use window_hours below.)
+LUNAR_WINDOW_HOURS = (24, 72, 120)
+LUNAR_STEP_HOURS = {24: 2, 72: 4, 120: 6}
+EPHEMERIS_LABELS = {
+    "vanguard": "TLE epoch 2000-06-27 18:50:19 UTC (SGP4)",
+    "low_inclination": "TLE epoch 2000-06-27 18:50:19 UTC (SGP4)",
+    "iss": "ISS/LEO ~420 km TLE (SGP4)",
+    "lunar_transfer": "TLI Kepler transfer, perigee 1.066 R_E to apogee 60.3 R_E (no SGP4)",
 }
 WINDOW_MINUTES = (30, 120, 360)
 def tle_for_preset(name="vanguard"):
@@ -52,6 +72,21 @@ def tle_for_preset(name="vanguard"):
     return TLE_PRESETS[name]
 def step_for_window(window_min):
     return {30: 2, 120: 5, 360: 15}.get(window_min, 2)
+
+def orbit_kind_for_preset(name):
+    if name not in ORBIT_PRESETS:
+        raise ValueError(f"unknown orbit preset {name!r}; choices: {sorted(ORBIT_PRESETS)}")
+    return ORBIT_PRESETS[name][0]
+
+def suggested_window_minutes(name, kind=None):
+    if kind is None:
+        kind = orbit_kind_for_preset(name)
+    if kind == "lunar_transfer":
+        return int(LUNAR_WINDOW_HOURS[0] * 60)  # 24h = 1440 min suggested
+    return WINDOW_MINUTES[0]
+
+def step_for_lunar_window(window_hours):
+    return LUNAR_STEP_HOURS.get(window_hours, 2)
 
 
 def mlt_from_gsm(x, y):
@@ -127,6 +162,31 @@ def field_lines(drivers, n_lines=8, p_dyn=None, **kw):
 def field_line_meta(drivers, n_lines=8, p_dyn=None, **kw):
     """Thin wrapper: meta from the single ``_field_lines_and_meta`` trace."""
     return _field_lines_and_meta(drivers, n_lines=n_lines, p_dyn=p_dyn, **kw)[1]
+
+def lunar_orbit_track(now=None, window_hours=24, step_hours=2, r_mp=None,
+                     drivers=None, perigee_re=1.066, apogee_re=60.3, transfer_hours=96.0, phase_deg=0.0):
+    """Lunar-transfer track from perigee at now-window_hours to now+window_hours."""
+    from solarwind.application.sim.lunar_transfer import propagate_lunar_transfer, moon_marker_gsm
+    if drivers is None:
+        drivers = Drivers()
+    elif isinstance(drivers, dict):
+        drivers = Drivers.from_dict(drivers)
+    now = now or datetime.now(timezone.utc)
+    if r_mp is None:
+        r_mp = subsolar_magnetopause_re(dynamic_pressure_npa(drivers.n_cm3, drivers.v_kms), drivers.bz)
+    start = now - timedelta(hours=window_hours)
+    pts = propagate_lunar_transfer(start, end=now + timedelta(hours=window_hours),
+                                  step=timedelta(hours=step_hours), perigee_re=perigee_re,
+                                  apogee_re=apogee_re, transfer_hours=transfer_hours,
+                                  phase_deg=phase_deg, r_mp_re=r_mp)
+    out = []
+    for i, p in enumerate(pts):
+        x, y, z = p.gsm_re
+        r = math.sqrt(x*x+y*y+z*z)
+        out.append(OrbitPointView(time=p.time, gsm_re=(x, y, z), mlt=mlt_from_gsm(x, y),
+                    regime=p.regime, r_mp=p.r_mp_re, r_re=r, alt_re=r-1.0,
+                    velocity_gsm_kms=p.velocity_gsm_kms))
+    return out, moon_marker_gsm(apogee_re=apogee_re, phase_deg=phase_deg)
 
 def orbit_track(tle=DEFAULT_TLE, now=None, window_min=30, step_min=2, r_mp=None,
                drivers: Drivers | dict | None = None):
@@ -240,17 +300,44 @@ def build_scene(drivers=None, tle=DEFAULT_TLE, drivers_provider=None, **kw):
     else:
         drivers = Drivers.from_dict(drivers)
     now = kw.get("now") or datetime.now(timezone.utc)
+    orbit_preset = kw.get("tle_preset", kw.get("orbit_preset", "vanguard"))
+    if orbit_preset not in ORBIT_PRESETS:
+        raise ValueError(f"unknown orbit preset {orbit_preset!r}; choices: {sorted(ORBIT_PRESETS)}")
+    orbit_kind = ORBIT_PRESETS[orbit_preset][0]
     window_min = kw.get("window_min", 30)
-    if window_min not in WINDOW_MINUTES:
-        raise ValueError(f"window_min must be one of {WINDOW_MINUTES}, got {window_min!r}")
-    if isinstance(tle, str) and tle in TLE_PRESETS and "tle_preset" not in kw:
-        # bare preset name passed as tle
-        tle = TLE_PRESETS[tle]
-    if "tle_preset" in kw:
-        tle = tle_for_preset(kw["tle_preset"])
+    # Lunar: window_min may be minutes (1440/4320/7200) or window_hours kw.
+    if orbit_kind == "lunar_transfer":
+        window_hours = kw.get("window_hours", None)
+        if window_hours is not None:
+            if window_hours not in LUNAR_WINDOW_HOURS:
+                raise ValueError(f"window_hours must be one of {LUNAR_WINDOW_HOURS}, got {window_hours!r}")
+        elif window_min in (1440, 4320, 7200):
+            window_hours = window_min // 60
+        elif window_min in LUNAR_WINDOW_HOURS:
+            window_hours = window_min
+        else:
+            raise ValueError(f"lunar window must be 24/72/120 h (1440/4320/7200 min), got {window_min!r}")
+        window_min = int(window_hours * 60)  # stored as minutes for serialization
+        step_min = kw.get("step_min", None)
+        if step_min is None:
+            step_min = int(step_for_lunar_window(window_hours) * 60)
+        # tle arg ignored for lunar
+        tle = None
+    else:
+        if window_min not in WINDOW_MINUTES:
+            raise ValueError(f"window_min must be one of {WINDOW_MINUTES}, got {window_min!r}")
+        if isinstance(tle, str) and tle in TLE_PRESETS and "tle_preset" not in kw:
+            tle = TLE_PRESETS[tle]
+        if "tle_preset" in kw and orbit_kind == "tle":
+            tle = tle_for_preset(orbit_preset)
     p_dyn = dynamic_pressure_npa(drivers.n_cm3, drivers.v_kms)
     r_mp = subsolar_magnetopause_re(p_dyn, drivers.bz)
     grids = surface_grids(p_dyn, drivers.bz)
+    moon_marker = None; orbit = None
+    if orbit_kind == "lunar_transfer":
+        orbit, moon_marker = lunar_orbit_track(now=now, window_hours=window_hours,
+            step_hours=step_min // 60 if step_min else step_for_lunar_window(window_hours),
+            r_mp=r_mp, drivers=drivers)
     n_lines = kw.get("n_lines", 8)
     field_lines_list, field_line_meta_list = _field_lines_and_meta(drivers.as_dict(), n_lines=n_lines, p_dyn=p_dyn)
     return Scene(
@@ -261,9 +348,13 @@ def build_scene(drivers=None, tle=DEFAULT_TLE, drivers_provider=None, **kw):
         earth=earth_grid(), magnetopause=grids["magnetopause"], bow_shock=grids["bow_shock"],
         field_lines=tuple(field_lines_list), field_line_meta=tuple(field_line_meta_list),
         slice_xz=slice_plane("xz", p_dyn, drivers.bz), slice_xy=slice_plane("xy", p_dyn, drivers.bz), slice_yz=slice_yz(p_dyn, drivers.bz),
-        window_min=window_min, step_min=kw.get("step_min", step_for_window(window_min)),
-        tle_preset=kw.get("tle_preset", "vanguard"),
-        orbit=tuple(orbit_track(tle=tle, now=now, window_min=window_min,
+        window_min=window_min, step_min=kw.get("step_min", step_for_window(window_min) if orbit_kind == "tle" else step_min),
+        tle_preset=orbit_preset, orbit_kind=orbit_kind,
+        ephemeris_label=EPHEMERIS_LABELS[orbit_preset],
+        suggested_window_minutes=suggested_window_minutes(orbit_preset, orbit_kind),
+        scene_range_re=(70.0 if orbit_kind == "lunar_transfer" else 25.0),
+        moon_marker_gsm=(moon_marker if orbit_kind == "lunar_transfer" else None),
+        orbit=tuple(orbit if orbit_kind == "lunar_transfer" else orbit_track(tle=tle, now=now, window_min=window_min,
                              step_min=kw.get("step_min", step_for_window(window_min)),
                              r_mp=r_mp, drivers=drivers)),
     )
