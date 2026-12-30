@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from solarwind.application.scene_builder import build_scene, WINDOW_MINUTES, LUNAR_WINDOW_HOURS, ORBIT_PRESETS, orbit_kind_for_preset, orbit_preset, supported_windows_min
 from solarwind.infrastructure.ingest.drivers import fetch_drivers
 from solarwind.interfaces.web.schemas import serialize_scene
-from solarwind.infrastructure.viz.plot3d import build_figure_html
+from solarwind.infrastructure.viz.plot3d import build_figure_html, _build_figure_from_scene
 from solarwind.infrastructure.viz.cross_section import build_cross_section
 
 app = FastAPI(title="Telemetry Cockpit", version="1.0")
@@ -62,6 +62,16 @@ def _resolve_scene_params(tle_preset=None, orbit=None, window_minutes=None, wind
         raise HTTPException(status_code=422, detail=f"window_minutes must be one of {windows} for orbit {preset!r}")
     return preset, (wm if wm is not None else orbit_preset(preset)["windows_min"][0]), window_hours, scale
 
+def _build_serialized_scene(n_lines=8, tle_preset=None, orbit=None, window_minutes=None,
+                            window_min=None, window_hours=None, orbit_kind=None, scale=None):
+    preset, wm, wh, _scale = _resolve_scene_params(tle_preset, orbit, window_minutes, window_min, window_hours, scale)
+    kind = orbit_preset(preset)["kind"]
+    if orbit_kind is not None and orbit_kind not in ("tle", "lunar_transfer"):
+        raise HTTPException(status_code=422, detail="orbit_kind must be 'tle' or 'lunar_transfer'")
+    if orbit_kind is not None and orbit_kind != kind:
+        raise HTTPException(status_code=422, detail=f"orbit_kind {orbit_kind!r} does not match preset {preset!r} ({kind})")
+    return serialize_scene(build_scene(drivers_provider=fetch_drivers, orbit=preset, tle_preset=preset, window_min=wm, n_lines=n_lines))
+
 @app.get("/api/scene")
 def scene(n_lines: int = Query(8, ge=1, le=32),
           tle_preset: str | None = Query(None),
@@ -71,13 +81,28 @@ def scene(n_lines: int = Query(8, ge=1, le=32),
           window_hours: int | None = Query(None),
           orbit_kind: str | None = Query(None),
           scale: str | None = Query(None)):
-    preset, wm, wh, _scale = _resolve_scene_params(tle_preset, orbit, window_minutes, window_min, window_hours, scale)
-    kind = orbit_preset(preset)["kind"]
-    if orbit_kind is not None and orbit_kind not in ("tle", "lunar_transfer"):
-        raise HTTPException(status_code=422, detail="orbit_kind must be 'tle' or 'lunar_transfer'")
-    if orbit_kind is not None and orbit_kind != kind:
-        raise HTTPException(status_code=422, detail=f"orbit_kind {orbit_kind!r} does not match preset {preset!r} ({kind})")
-    return serialize_scene(build_scene(drivers_provider=fetch_drivers, orbit=preset, tle_preset=preset, window_min=wm, n_lines=n_lines))
+    return _build_serialized_scene(n_lines, tle_preset, orbit, window_minutes, window_min, window_hours, orbit_kind, scale)
+
+@app.get("/api/figure")
+def figure(n_lines: int = Query(8, ge=1, le=32),
+           tle_preset: str | None = Query(None),
+           orbit: str | None = Query(None),
+           window_minutes: int | None = Query(None),
+           window_min: int | None = Query(None),
+           window_hours: int | None = Query(None),
+           orbit_kind: str | None = Query(None),
+           scale: str | None = Query(None)):
+    """Fresh Plotly figure for the same parameters as /api/scene.
+
+    Returns figure_html (build_figure_html) plus data/layout so refetch()
+    can Plotly.react() the existing plot div instead of leaving the
+    server-rendered figure from page load. Moon/orbit traces and the
+    far (lunar) axis ranges come from build_figure_html(scene)."""
+    serialized = _build_serialized_scene(n_lines, tle_preset, orbit, window_minutes, window_min, window_hours, orbit_kind, scale)
+    fig = _build_figure_from_scene(serialized)
+    payload = json.loads(fig.to_json())
+    return {"figure_html": build_figure_html(serialized),
+            "data": payload.get("data", []), "layout": payload.get("layout", {})}
 
 def _fmt_timestamp_utc(ts):
     """ISO timestamp -> HH:MM:SS UTC (no microseconds)."""
@@ -256,8 +281,8 @@ footer{{padding:4px 12px calc(4px + env(safe-area-inset-bottom, 0px));color:#9ab
 <footer>L1 measurement point -> GSM calculation. Empirical model (IGRF n&lt;=4, Shue/Fairfield), not MHD. GSM: +X Sun, +Y Dusk, +Z North. Drivers from L1 (NOAA SWPC RTSW); boundaries/regimes computed in GSM relative to Earth centre.</footer>
 <script type="application/json" id="scene-data">{scene_json}</script>
 <script>
-const scene=JSON.parse(document.getElementById('scene-data').textContent);
-const orb=scene.orbit||[];
+let scene=JSON.parse(document.getElementById('scene-data').textContent);
+let orb=scene.orbit||[];
 let idx=parseInt(document.getElementById('scrub').value,10), timer=null, sliceMode='xz';
 function setPlane(mode){{ sliceMode=mode; const sel=document.getElementById('plane-selector'); if(sel) sel.value=mode;
  document.getElementById('slice-wrap').style.display=mode==='3d'?'none':'';
@@ -317,6 +342,12 @@ function syncControlsFromResponse(d){{const preset=d.tle_preset||'vanguard'; con
  const sc=document.getElementById('scale-switch'); if(sc && [...sc.options].some(o=>o.value===(kind==='lunar_transfer'?'lunar':'auto'))) sc.value=kind==='lunar_transfer'?'lunar':'auto';
  const tc=document.getElementById('tle-control'); if(tc) tc.disabled=(kind==='lunar_transfer');
  const eo=document.getElementById('ephemeris-option'); if(eo) eo.textContent=d.ephemeris_label||preset||'TLE';}}
+async function rebuildFigure(params){{try{{const fr=await fetch('/api/figure?' +params); if(!fr.ok) throw new Error('HTTP '+fr.status); const f=await fr.json();
+ const wrap=document.getElementById('scene-wrap'); if(!wrap) return;
+ const g=gd();
+ if(g && window.Plotly && f.data && f.layout){{ Plotly.react(g, f.data, f.layout); }}
+ else if(f.figure_html){{ wrap.innerHTML=f.figure_html; }}
+}}catch(e){{console.error('figure refetch failed',e);}}}}
 async function refetch(params){{try{{const resp=await fetch('/api/scene?' +params); if(!resp.ok) throw new Error('HTTP '+resp.status); const d=await resp.json();
  scene=d; orb=d.orbit||[]; idx=0;
  document.getElementById('scene-data').textContent=JSON.stringify(d);
@@ -328,7 +359,7 @@ async function refetch(params){{try{{const resp=await fetch('/api/scene?' +param
  document.getElementById('m-time').textContent=fmtTime(d.timestamp_utc);
  const scrub=document.getElementById('scrub'); scrub.max=Math.max(orb.length-1,0); scrub.value=0;
  if(timer){{clearInterval(timer); timer=null;}}
- syncControlsFromResponse(d); update(0);}}catch(e){{console.error('refetch failed',e); const st=document.getElementById('status'); if(st) st.textContent='Error: '+e.message;}}}}
+ syncControlsFromResponse(d); await rebuildFigure(params); update(0);}}catch(e){{console.error('refetch failed',e); const st=document.getElementById('status'); if(st) st.textContent='Error: '+e.message;}}}}
 document.getElementById('btn-refresh').addEventListener('click',()=>refetch(currentParams()));
 function currentParams(){{const sel=document.getElementById('orbit-selector'); const preset=sel?sel.value:(scene.tle_preset||'vanguard');
  const kind=preset==='lunar_transfer'?'lunar_transfer':'tle';
