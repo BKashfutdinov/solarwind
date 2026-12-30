@@ -6,7 +6,7 @@ the scene-builder API for backwards compatibility.
 """
 from solarwind.application.scene_builder import (  # noqa: F401
     DEFAULT_DRIVERS, DEFAULT_TLE, mlt_from_gsm, _surface_grid, earth_grid,
-    surface_grids, _trace_one, field_lines, orbit_track, fetch_drivers,
+    surface_grids, _trace_one, field_lines, orbit_track,
     build_scene,
 )
 from solarwind.infrastructure.ingest.swpc import fetch_latest_valid  # noqa: F401
@@ -98,10 +98,12 @@ def _build_figure_from_scene(scene):
     return fig
 
 
-def build_figure(drivers=None, **kw):
-    """Backward-compatible: build_scene (typed) -> serialize -> figure."""
+def build_figure(drivers=None, drivers_provider=None, **kw):
+    """Backward-compatible: build_scene (typed) -> serialize -> figure.
+
+    Requires drivers or drivers_provider; no network fallback here."""
     from solarwind.interfaces.web.schemas import serialize_scene
-    return _build_figure_from_scene(serialize_scene(build_scene(drivers, **kw)))
+    return _build_figure_from_scene(serialize_scene(build_scene(drivers, drivers_provider=drivers_provider, **kw)))
 
 
 REGIME_COLORS = {"magnetosphere": "#2fd67e", "magnetotail_or_sheath": "#ff8c1a",
@@ -113,4 +115,4 @@ def build_figure_html(scene, include_plotlyjs="local"):
 
 
 if __name__ == "__main__":
-    print(build_figure().to_json()[:200])
+    print(build_figure(drivers_provider=lambda: {"n_cm3": 5.0, "v_kms": 400.0, "bx": 0.0, "by": 0.0, "bz": 0.0}).to_json()[:200])

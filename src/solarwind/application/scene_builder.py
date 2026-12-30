@@ -29,7 +29,6 @@ from solarwind.domain.models.fields import dynamic_pressure_npa, subsolar_magnet
 from solarwind.domain.models.external import (
     magnetopause_surface, bow_shock_surface, total_field, ExternalFieldParams,
 )
-from solarwind.infrastructure.ingest.drivers import fetch_drivers
 from solarwind.domain.types import Drivers, FieldLineMeta, OrbitPointView, Contour, Slice, Scene
 
 DEFAULT_DRIVERS = {"n_cm3": 5.0, "v_kms": 400.0, "bx": 0.0, "by": 0.0, "bz": 0.0}
@@ -182,12 +181,14 @@ def slice_xy(p_dyn, bz_nt, n=72):
             earth=Contour(x=tuple(math.cos(a) for a in th), second=tuple(math.sin(a) for a in th)),
             p_dyn_npa=p_dyn, bz_gsm_nt=bz_nt)
 
-def build_scene(drivers=None, tle=DEFAULT_TLE, **kw):
+def build_scene(drivers=None, tle=DEFAULT_TLE, drivers_provider=None, **kw):
     if drivers is None:
-        drivers = fetch_drivers()
-        if not isinstance(drivers, Drivers):
-            drivers = Drivers.from_dict(drivers if isinstance(drivers, dict) else drivers.as_dict())
-    elif isinstance(drivers, Drivers):
+        if drivers_provider is None:
+            raise ValueError('drivers required: pass drivers= or drivers_provider= (callers fetch live drivers)')
+        if not callable(drivers_provider):
+            raise TypeError('drivers_provider must be callable')
+        drivers = drivers_provider()
+    if isinstance(drivers, Drivers):
         pass
     elif hasattr(drivers, 'as_dict'):
         drivers = Drivers.from_dict(drivers.as_dict())
