@@ -83,17 +83,20 @@ def _build_figure_from_scene(scene):
     if bs.get("x"):
         fig.add_trace(go.Scatter3d(x=bs["x"], y=[0]*len(bs["x"]), z=bs["z"], mode="lines",
                                    name="bow_shock_contour", line=dict(color="#2fd67e", width=2), showlegend=False))
+    fig.add_trace(go.Scatter3d(x=[16, 25], y=[0, 0], z=[0, 0], mode="lines",
+                               name="sun_arrow", line=dict(color="#ffd166", width=1), showlegend=False,
+                               hovertemplate="+X Sun"))
     r_mp = scene.get('r_mp_re') or 10.0
-    x_range = (-3.5 * r_mp, 2.0 * r_mp)  # -35..+20 for r_mp=10
-    yz_range = (-2.2 * r_mp, 2.2 * r_mp)  # -22..+22 for r_mp=10
+    x_range = (-25.0, 16.0)
+    yz_range = (-16.0, 16.0)
     fig.update_layout(title=f"Telemetry Cockpit — P_dyn={scene.get('p_dyn_npa')} nPa, R_mp={scene.get('r_mp_re')} R_E",
                       showlegend=True, legend=dict(x=0.5, y=1.08, orientation="h", xanchor="center", yanchor="bottom", font=dict(size=10)),
                       paper_bgcolor="#05070d", plot_bgcolor="#05070d",
                       scene=dict(xaxis_title="+X Sun", yaxis_title="+Y Dusk", zaxis_title="+Z North",
                                  aspectmode="data", camera=dict(eye=dict(x=1.5, y=1.5, z=1.0)),
-                                 xaxis=dict(range=x_range, gridcolor="#223", zerolinecolor="#334", tickcolor="#334"),
-                                 yaxis=dict(range=yz_range, gridcolor="#223", zerolinecolor="#334", tickcolor="#334"),
-                                 zaxis=dict(range=yz_range, gridcolor="#223", zerolinecolor="#334", tickcolor="#334")),
+                                 xaxis=dict(showbackground=False, range=x_range, gridcolor="#223", zerolinecolor="#334", tickcolor="#334"),
+                                 yaxis=dict(showbackground=False, range=yz_range, gridcolor="#223", zerolinecolor="#334", tickcolor="#334"),
+                                 zaxis=dict(showbackground=False, range=yz_range, gridcolor="#223", zerolinecolor="#334", tickcolor="#334")),
                       margin=dict(l=0, r=0, t=40, b=0))
     return fig
 

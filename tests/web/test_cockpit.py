@@ -93,11 +93,13 @@ def test_figure_scale_legend():
     fig = _build_figure_from_scene(scene)
     layout = fig.layout
     assert layout.scene.aspectmode == "data"
-    assert layout.scene.xaxis.range == (-35.0, 20.0)
-    assert layout.scene.yaxis.range == (-22.0, 22.0) and layout.scene.zaxis.range == (-22.0, 22.0)
+    assert layout.scene.xaxis.range == (-25.0, 16.0)
+    assert layout.scene.yaxis.range == (-16.0, 16.0) and layout.scene.zaxis.range == (-16.0, 16.0)
+    assert all(layout.scene[a].showbackground is False for a in ("xaxis", "yaxis", "zaxis"))
+    names = [d.name for d in fig.data]
+    assert "sun_arrow" in names
     assert layout.paper_bgcolor == layout.plot_bgcolor
     assert layout.showlegend is True and layout.legend.orientation == "h"
-    names = [d.name for d in fig.data]
     assert not any(n.startswith("field_line_") or n.startswith("orbit_segment_") for n in names)
     assert "Open field lines" in names and "Closed field lines" in names and "orbit" in names
     assert {d.name for d in fig.data if d.showlegend} == {"magnetopause", "bow_shock", "Open field lines", "Closed field lines", "orbit"}
