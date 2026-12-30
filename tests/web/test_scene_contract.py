@@ -61,4 +61,3 @@ def test_local_ui_blocks_and_handlers(client, monkeypatch):
                    'bindPlotlyOrbit', 'setLocalView', 'magnetosphere']:
         assert needle in r.text, needle
     assert r.text.count("update(") >= 1
->>>>>>> 2517601 (UI: LOCAL/AT NOW header + right-panel local wind vs L1 SOURCE; hover/click on 3D orbit_points and 2D slice sets idx and updates telemetry)
