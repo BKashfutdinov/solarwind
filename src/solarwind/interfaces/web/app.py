@@ -20,7 +20,8 @@ def health():
 
 @app.get("/api/drivers")
 def drivers():
-    return fetch_drivers().as_dict()
+    d = fetch_drivers()
+    return d.as_dict() if hasattr(d, 'as_dict') else dict(d)
 
 @app.get("/api/scene")
 def scene(n_lines: int = Query(8, ge=1, le=32),

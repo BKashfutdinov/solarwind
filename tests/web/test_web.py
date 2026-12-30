@@ -27,7 +27,7 @@ def test_drivers_swpc_unavailable_fallback(client, monkeypatch):
     data = resp.json()
     assert data["live"] is False
     assert data["n_cm3"] == plot3d.DEFAULT_DRIVERS["n_cm3"]
-    assert data["v_kms"] == plot3d.DEFAULT_DRIVERS["v_kms"]  # DEFAULT_DRIVERS still dict in scene_builder
+    assert data["v_kms"] == plot3d.DEFAULT_DRIVERS["v_kms"]
     assert data["bz"] == 0.0
 
 
