@@ -50,14 +50,17 @@ TLE_PRESETS = {
     ),
 }
 ORBIT_PRESETS = {
-    "vanguard": ("tle", "Vanguard-1 TLE"),
-    "low_inclination": ("tle", "Low Inclination TLE"),
-    "iss": ("tle", "ISS/LEO ~420km TLE"),
-    "lunar_transfer": ("lunar_transfer", "Lunar Transfer TLI ~60 R_E"),
+    "vanguard": {"kind": "tle", "label": "Vanguard-1 TLE",
+                 "windows_min": (30, 120, 360), "default_step_min": 2},
+    "low_inclination": {"kind": "tle", "label": "Low Inclination TLE",
+                 "windows_min": (30, 120, 360), "default_step_min": 2},
+    "iss": {"kind": "tle", "label": "ISS/LEO ~420km TLE",
+                 "windows_min": (30, 120, 360), "default_step_min": 2},
+    "lunar_transfer": {"kind": "lunar_transfer", "label": "Lunar Transfer TLI ~60 R_E",
+                 "windows_min": (1440, 4320, 7200), "default_step_min": 120},
 }
 ORBIT_KINDS = ("tle", "lunar_transfer")
-# TLE windows are minutes; lunar windows are hours (window_min stores hours*60 internally in build_scene? No: window_min is minutes for TLE; for lunar use window_hours below.)
-LUNAR_WINDOW_HOURS = (24, 72, 120)
+LUNAR_WINDOW_HOURS = tuple(w // 60 for w in ORBIT_PRESETS["lunar_transfer"]["windows_min"])
 LUNAR_STEP_HOURS = {24: 2, 72: 4, 120: 6}
 EPHEMERIS_LABELS = {
     "vanguard": "TLE epoch 2000-06-27 18:50:19 UTC (SGP4)",
@@ -65,29 +68,27 @@ EPHEMERIS_LABELS = {
     "iss": "ISS/LEO ~420 km TLE (SGP4)",
     "lunar_transfer": "TLI Kepler transfer, perigee 1.066 R_E to apogee 60.3 R_E (no SGP4)",
 }
-WINDOW_MINUTES = (30, 120, 360)
+WINDOW_MINUTES = ORBIT_PRESETS["vanguard"]["windows_min"]
 def tle_for_preset(name="vanguard"):
     if name not in TLE_PRESETS:
         raise ValueError(f"unknown TLE preset {name!r}; choices: {sorted(TLE_PRESETS)}")
     return TLE_PRESETS[name]
-def step_for_window(window_min):
-    return {30: 2, 120: 5, 360: 15}.get(window_min, 2)
-
-def orbit_kind_for_preset(name):
+def orbit_preset(name):
     if name not in ORBIT_PRESETS:
         raise ValueError(f"unknown orbit preset {name!r}; choices: {sorted(ORBIT_PRESETS)}")
-    return ORBIT_PRESETS[name][0]
-
+    return ORBIT_PRESETS[name]
+def step_for_window(window_min, preset=None):
+    if preset == "lunar_transfer" or window_min in (1440, 4320, 7200):
+        return {1440: 120, 4320: 240, 7200: 360}.get(window_min, 120)
+    return {30: 2, 120: 5, 360: 15}.get(window_min, 2)
+def orbit_kind_for_preset(name):
+    return orbit_preset(name)["kind"]
+def supported_windows_min(name):
+    return orbit_preset(name)["windows_min"]
 def suggested_window_minutes(name, kind=None):
-    if kind is None:
-        kind = orbit_kind_for_preset(name)
-    if kind == "lunar_transfer":
-        return int(LUNAR_WINDOW_HOURS[0] * 60)  # 24h = 1440 min suggested
-    return WINDOW_MINUTES[0]
-
+    return orbit_preset(name)["windows_min"][0]
 def step_for_lunar_window(window_hours):
     return LUNAR_STEP_HOURS.get(window_hours, 2)
-
 
 def mlt_from_gsm(x, y):
     """Magnetic local time (hours, 0-24) for a GSM position (x, y)."""
@@ -216,12 +217,7 @@ def orbit_track(tle=DEFAULT_TLE, now=None, window_min=30, step_min=2, r_mp=None,
     out = []
     for i, p in enumerate(pts):
         x, y, z = p.gsm_re
-        if i == 0 and len(pts) > 1:
-            dt_s = (pts[1].time - p.time).total_seconds(); d = tuple((pts[1].gsm_re[k]-p.gsm_re[k])*6378.135/dt_s for k in range(3))
-        elif i == len(pts)-1 and len(pts) > 1:
-            dt_s = (p.time - pts[i-1].time).total_seconds(); d = tuple((p.gsm_re[k]-pts[i-1].gsm_re[k])*6378.135/dt_s for k in range(3))
-        else:
-            d = tuple(p.velocity_gsm_kms[k] for k in range(3))
+        d = tuple(p.velocity_gsm_kms[k] for k in range(3))
         r = math.sqrt(x*x+y*y+z*z)
         out.append(OrbitPointView(time=p.time, gsm_re=(x, y, z), mlt=mlt_from_gsm(x, y),
                     regime=p.regime, r_mp=p.r_mp_re, r_re=r, alt_re=r-1.0,
@@ -300,11 +296,12 @@ def build_scene(drivers=None, tle=DEFAULT_TLE, drivers_provider=None, **kw):
     else:
         drivers = Drivers.from_dict(drivers)
     now = kw.get("now") or datetime.now(timezone.utc)
-    orbit_preset = kw.get("tle_preset", kw.get("orbit_preset", "vanguard"))
-    if orbit_preset not in ORBIT_PRESETS:
-        raise ValueError(f"unknown orbit preset {orbit_preset!r}; choices: {sorted(ORBIT_PRESETS)}")
-    orbit_kind = ORBIT_PRESETS[orbit_preset][0]
-    window_min = kw.get("window_min", 30)
+    orbit_name = kw.get("orbit", kw.get("tle_preset", kw.get("orbit_preset", "vanguard")))
+    if "orbit" in kw and "tle_preset" in kw and kw["orbit"] != kw["tle_preset"]:
+        raise ValueError(f"orbit and tle_preset disagree: {kw['orbit']!r} vs {kw['tle_preset']!r}")
+    preset = orbit_preset(orbit_name)
+    orbit_kind = preset["kind"]
+    window_min = kw.get("window_min", kw.get("window_minutes", preset["windows_min"][0]))
     # Lunar: window_min may be minutes (1440/4320/7200) or window_hours kw.
     if orbit_kind == "lunar_transfer":
         window_hours = kw.get("window_hours", None)
@@ -324,12 +321,12 @@ def build_scene(drivers=None, tle=DEFAULT_TLE, drivers_provider=None, **kw):
         # tle arg ignored for lunar
         tle = None
     else:
-        if window_min not in WINDOW_MINUTES:
-            raise ValueError(f"window_min must be one of {WINDOW_MINUTES}, got {window_min!r}")
+        if window_min not in preset["windows_min"]:
+            raise ValueError(f"window_min must be one of {preset['windows_min']}, got {window_min!r}")
         if isinstance(tle, str) and tle in TLE_PRESETS and "tle_preset" not in kw:
             tle = TLE_PRESETS[tle]
-        if "tle_preset" in kw and orbit_kind == "tle":
-            tle = tle_for_preset(orbit_preset)
+        if orbit_kind == "tle" and ("tle_preset" in kw or "orbit" in kw or "orbit_preset" in kw):
+            tle = tle_for_preset(orbit_name)
     p_dyn = dynamic_pressure_npa(drivers.n_cm3, drivers.v_kms)
     r_mp = subsolar_magnetopause_re(p_dyn, drivers.bz)
     grids = surface_grids(p_dyn, drivers.bz)
@@ -337,7 +334,7 @@ def build_scene(drivers=None, tle=DEFAULT_TLE, drivers_provider=None, **kw):
     if orbit_kind == "lunar_transfer":
         orbit, moon_marker = lunar_orbit_track(now=now, window_hours=window_hours,
             step_hours=step_min // 60 if step_min else step_for_lunar_window(window_hours),
-            r_mp=r_mp, drivers=drivers)
+            drivers=drivers)
     n_lines = kw.get("n_lines", 8)
     field_lines_list, field_line_meta_list = _field_lines_and_meta(drivers.as_dict(), n_lines=n_lines, p_dyn=p_dyn)
     return Scene(
@@ -349,13 +346,15 @@ def build_scene(drivers=None, tle=DEFAULT_TLE, drivers_provider=None, **kw):
         field_lines=tuple(field_lines_list), field_line_meta=tuple(field_line_meta_list),
         slice_xz=slice_plane("xz", p_dyn, drivers.bz), slice_xy=slice_plane("xy", p_dyn, drivers.bz), slice_yz=slice_yz(p_dyn, drivers.bz),
         window_min=window_min, step_min=kw.get("step_min", step_for_window(window_min) if orbit_kind == "tle" else step_min),
-        tle_preset=orbit_preset, orbit_kind=orbit_kind,
-        ephemeris_label=EPHEMERIS_LABELS[orbit_preset],
-        suggested_window_minutes=suggested_window_minutes(orbit_preset, orbit_kind),
+        tle_preset=orbit_name, orbit_kind=orbit_kind,
+        supported_windows_min=preset["windows_min"],
+        ephemeris_label=EPHEMERIS_LABELS[orbit_name],
+        suggested_window_minutes=suggested_window_minutes(orbit_name, orbit_kind),
         scene_range_re=(70.0 if orbit_kind == "lunar_transfer" else 25.0),
         moon_marker_gsm=(moon_marker if orbit_kind == "lunar_transfer" else None),
+        moon_orbit_gsm=(moon_marker if orbit_kind == "lunar_transfer" else None),
         orbit=tuple(orbit if orbit_kind == "lunar_transfer" else orbit_track(tle=tle, now=now, window_min=window_min,
-                             step_min=kw.get("step_min", step_for_window(window_min)),
-                             r_mp=r_mp, drivers=drivers)),
+                             step_min=kw.get("step_min", step_for_window(window_min, orbit_name)),
+                             drivers=drivers)),
     )
 

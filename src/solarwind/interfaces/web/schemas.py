@@ -56,6 +56,8 @@ def serialize_scene(scene) -> dict:
         "tle_preset": scene.tle_preset,
         "orbit_kind": getattr(scene, "orbit_kind", "tle"),
         "ephemeris_label": getattr(scene, "ephemeris_label", ""),
+        "supported_windows_min": list(getattr(scene, "supported_windows_min", (30, 120, 360))),
+        "moon_orbit_gsm": ([_r4(v) for v in getattr(scene, "moon_marker_gsm", None)] if getattr(scene, "moon_marker_gsm", None) else None),
         "suggested_window_minutes": getattr(scene, "suggested_window_minutes", 30),
         "scene_range_re": _r4(getattr(scene, "scene_range_re", 25.0)),
         "moon_marker_gsm": ([_r4(v) for v in scene.moon_marker_gsm] if getattr(scene, "moon_marker_gsm", None) else None),
