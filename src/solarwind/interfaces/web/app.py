@@ -8,9 +8,9 @@ import json, math, os
 
 from fastapi import FastAPI, Query, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse
-from solarwind.application.scene_builder import (build_scene, fetch_drivers, WINDOW_MINUTES, tle_for_preset)
 from solarwind.application.scene_builder import (build_scene, fetch_drivers, field_lines, field_line_meta, WINDOW_MINUTES, tle_for_preset)
 from solarwind.infrastructure.viz.cross_section import build_cross_section
+from solarwind.infrastructure.viz.plot3d import build_figure_html
 
 app = FastAPI(title="Telemetry Cockpit", version="1.0")
 
