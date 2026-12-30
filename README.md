@@ -207,11 +207,11 @@ Endpoints:
 | `GET /api/scene?n_lines=8` | JSON scene data; `n_lines` in 1..32 (default 8) |
 | `GET /` | HTML page: driver banner + Plotly 3D figure (Plotly.js from CDN) |
 
-Run it (the code default is port 8000; `8003` is set via `PORT`):
+Run it (the code default is port 8003):
 
 ```bash
-PORT=8003 python viz/web.py
-# equivalently: uvicorn viz.web:app --host 0.0.0.0 --port 8003
+python -m solarwind.interfaces.web.app
+# equivalently: uvicorn solarwind.interfaces.web.app:app --host 0.0.0.0 --port 8003
 ```
 
 For LAN access, bind to `0.0.0.0` (the default `HOST`) and open
@@ -220,6 +220,25 @@ For remote access without opening a firewall port, use an SSH tunnel:
 
 ```bash
 ssh -L 8003:localhost:8003 user@host   # then open http://localhost:8003
+```
+
+## Docker
+
+```bash
+docker build -t solarwind .
+docker run -p 8003:8003 solarwind
+# or:
+docker compose up
+```
+
+The image is based on `python:3.12-slim`, installs the package with
+`pip install -e .[web,parquet]`, runs as a non-root user, and serves
+uvicorn on `0.0.0.0:8003` (see `Dockerfile` / `docker-compose.yml`).
+Check it:
+
+```bash
+curl http://localhost:8003/health
+curl http://localhost:8003/api/drivers
 ```
 
 ## Installation
