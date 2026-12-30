@@ -116,7 +116,7 @@ footer{{padding:4px 12px;color:#9ab;font-size:12px}}
 <aside id="panel">
 <h3>REGIME</h3><div id="regime">—</div>
 <h3>MLT</h3><div id="mlt">—</div>
-<h3>ALT</h3><div id="alt">r = <span id="r-re">—</span> R_E &middot; Alt &approx; <span id="alt-km">—</span> km</div>
+<h3>ALT</h3><div id="alt">r_re = <span id="r-re">—</span> R_E &middot; alt_km &approx; <span id="alt-km">—</span> km</div>
 <h3>LAYERS</h3>
 <label><input type="checkbox" data-layer="earth" checked> Earth</label>
 <label><input type="checkbox" data-layer="magnetopause" checked> Magnetopause</label>
@@ -161,15 +161,22 @@ let idx=parseInt(document.getElementById('scrub').value,10), timer=null, sliceMo
 function fmtTime(iso){{try{{const d=new Date(iso); return String(d.getUTCHours()).padStart(2,'0')+':'+String(d.getUTCMinutes()).padStart(2,'0')+':'+String(d.getUTCSeconds()).padStart(2,'0')+' UTC';}}catch(e){{return iso;}}}}
 function gd(){{return document.querySelector('.plotly-graph-div');}}
 function findTrace(name){{const g=gd(); if(!g||!g.data) return -1; return g.data.findIndex(t=>t.name===name);}}
-function update(i){{ if(!orb.length) return; idx=Math.max(0,Math.min(orb.length-1,i));
- const p=orb[idx];
+function update(i){{ if(!orb.length || !Number.isInteger(i)) return;
+ const idx0=Math.max(0,Math.min(orb.length-1,i));
+ const p=orb[idx0]; if(!p || !p.gsm_re) return; idx=idx0;
  document.getElementById('scrub').value=idx;
- document.getElementById('regime').textContent=p.regime;
- document.getElementById('mlt').textContent=(p.mlt!==undefined?p.mlt:p.mlt_h)+' h';
- document.getElementById('r-re').textContent=p.r_re;
- const altRe=p.alt_re!==undefined?p.alt_re:(p.r_re!==undefined?p.r_re-1:null);
- document.getElementById('alt-km').textContent=altRe!==null?Math.round(altRe*6378.135):'—';
- document.getElementById('current-time-regime').textContent=fmtTime(p.time)+' · '+p.regime;
+ // Only overwrite panel fields with a real (finite) value; an empty/undefined
+ // alt_re/mlt/mlt_h must never blank a previously shown REGIME/MLT/ALT.
+ const mltVal=(p.mlt!==undefined && p.mlt!==null && p.mlt!=='') ? p.mlt
+   : ((p.mlt_h!==undefined && p.mlt_h!==null && p.mlt_h!=='') ? p.mlt_h : null);
+ if(mltVal!==null && Number.isFinite(Number(mltVal))) document.getElementById('mlt').textContent=Number(mltVal).toFixed(2)+' h';
+ if(p.regime) document.getElementById('regime').textContent=p.regime;
+ const rRe=(p.r_re!==undefined && p.r_re!==null && p.r_re!=='') ? Number(p.r_re) : null;
+ if(rRe!==null && Number.isFinite(rRe)) document.getElementById('r-re').textContent=rRe.toFixed(4);
+ const altRe=(p.alt_re!==undefined && p.alt_re!==null && p.alt_re!=='') ? Number(p.alt_re)
+   : (rRe!==null ? rRe-1.0 : null);
+ if(altRe!==null && Number.isFinite(altRe)) document.getElementById('alt-km').textContent=Math.round(altRe*6378.135);
+ if(p.time) document.getElementById('current-time-regime').textContent=fmtTime(p.time)+' · '+p.regime;
  const g=gd(); if(g&&window.Plotly){{
    let ii=findTrace('NOW'); if(ii>=0) Plotly.restyle(g,{{x:[p.gsm_re[0]],y:[p.gsm_re[1]],z:[p.gsm_re[2]],text:[p.time+' MLT '+(p.mlt!==undefined?p.mlt:p.mlt_h)+' '+p.regime]}},[ii]);
    let vi=findTrace('velocity'); if(vi>=0&&p.velocity_gsm_kms){{
