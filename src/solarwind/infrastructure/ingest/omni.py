@@ -328,13 +328,36 @@ class OmniCache:
         self.db_path = str(db_path)
         conn = sqlite3.connect(self.db_path)
         try:
-            conn.execute(
-                "CREATE TABLE IF NOT EXISTS omni ("
-                "timestamp TEXT PRIMARY KEY, resolution TEXT, "
-                + ", ".join(f"{c} REAL" for c in self._COLS[2:]) + ")")
+            row = conn.execute(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name='omni'"
+            ).fetchone()
+            if row is None:
+                self._create_table(conn)
+            elif "PRIMARY KEY(timestamp, resolution)" not in row[0].replace(" ", ""):
+                # Pre-existing DBs created with timestamp alone as PK:
+                # rebuild so hourly and 1-min records at the same
+                # timestamp no longer overwrite each other.
+                self._migrate_to_composite_pk(conn)
             conn.commit()
         finally:
             conn.close()
+
+    def _create_table(self, conn):
+        conn.execute(
+            "CREATE TABLE omni ("
+            "timestamp TEXT, resolution TEXT, "
+            + ", ".join(f"{c} REAL" for c in self._COLS[2:])
+            + ", PRIMARY KEY(timestamp, resolution))")
+
+    def _migrate_to_composite_pk(self, conn):
+        cols = ", ".join(self._COLS)
+        conn.execute("CREATE TABLE omni_new ("
+                     "timestamp TEXT, resolution TEXT, "
+                     + ", ".join(f"{c} REAL" for c in self._COLS[2:])
+                     + ", PRIMARY KEY(timestamp, resolution))")
+        conn.execute(f"INSERT INTO omni_new ({cols}) SELECT {cols} FROM omni")
+        conn.execute("DROP TABLE omni")
+        conn.execute("ALTER TABLE omni_new RENAME TO omni")
 
     def _conn(self):
         conn = sqlite3.connect(self.db_path)

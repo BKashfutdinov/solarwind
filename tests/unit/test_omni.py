@@ -153,3 +153,30 @@ def test_fetch_404_fails_immediately():
         fetch_bytes("http://x/missing", retries=2, backoff=0.001,
                     fetcher=not_found, retry_404=True)
     assert calls["n"] == 2  # configurable retry opt-in
+
+def test_cache_composite_pk_keeps_hourly_and_1min(tmp_path):
+    cache = OmniCache(tmp_path / "omni.db")
+    hourly = parse_omni2_line(OMNI2_LINE)
+    one_min = parse_hro_line(HRO_LINE.replace("2025 1 0 0", "2024 1 0 0"))
+    assert one_min.timestamp == hourly.timestamp and one_min.resolution == "1min"
+    cache.store([hourly, one_min])
+    assert len(cache) == 2  # same timestamp, different resolutions: no overwrite
+    assert cache.query(resolution="hourly")[0].resolution == "hourly"
+    assert cache.query(resolution="1min")[0].resolution == "1min"
+    cache.store([hourly])  # same (timestamp, resolution) replaces, not duplicates
+    assert len(cache) == 2
+
+def test_cache_migrates_legacy_single_pk(tmp_path):
+    import sqlite3
+    db = tmp_path / "legacy.db"
+    conn = sqlite3.connect(db)
+    conn.execute("CREATE TABLE omni (timestamp TEXT PRIMARY KEY, resolution TEXT, "
+                 "speed_km_s REAL, density_cm3 REAL, temperature_k REAL, pressure_npa REAL, "
+                 "bx_gsm REAL, by_gsm REAL, bz_gsm REAL, b_mag REAL, dst_nt REAL, kp REAL)")
+    conn.execute("INSERT INTO omni VALUES (?, 'hourly', 306.0, 7.4, 31114.0, 1.35, 4.0, -2.8, -1.3, 5.3, 0.0, 7.0)",
+                 ("2024-01-01T00:00:00+00:00",))
+    conn.commit(); conn.close()
+    cache = OmniCache(db)  # migration preserves the legacy row
+    assert len(cache) == 1 and cache.query()[0].speed_km_s == 306.0
+    cache.store([parse_hro_line(HRO_LINE.replace("2025 1 0 0", "2024 1 0 0"))])
+    assert len(cache) == 2
