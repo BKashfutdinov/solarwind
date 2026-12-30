@@ -122,6 +122,7 @@ class OrbitPoint:
     time: datetime            # aware UTC
     eci_km: tuple             # (x, y, z) km
     velocity_km_s: tuple      # (vx, vy, vz) km/s, ECI
+    velocity_gsm_kms: tuple      # (vx, vy, vz) km/s, GSM (rotated from ECI)
     ecef_re: tuple           # (x, y, z) R_E
     gsm_re: tuple            # (x, y, z) R_E
     r_mp_re: float          # magnetopause standoff used for classification

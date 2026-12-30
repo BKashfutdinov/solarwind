@@ -2,7 +2,7 @@
 
 __all__ = ["RE_KM", "magnitude", "classify_orbit_point", "gmst_deg",
            "eci_to_ecef", "sun_position_eci", "gsm_basis", "ecef_to_gsm",
-           "eci_to_gsm"]
+           "eci_to_gsm", "eci_velocity_to_gsm", "ecef_velocity_to_gsm"]
 import math
 
 from solarwind.domain.coords.time_frames import gmst_deg, sun_position_eci
@@ -82,3 +82,19 @@ def eci_to_gsm(pos_km, dt):
     """ECI (km) -> GSM (R_E), via ECEF (R_E)."""
     ecef_re = tuple(v / RE_KM for v in eci_to_ecef(pos_km, dt))
     return ecef_to_gsm(ecef_re, dt)
+
+
+def ecef_velocity_to_gsm(vel_km_s, dt):
+    """ECEF velocity (km/s) -> GSM velocity (km/s): dot with GSM basis at ``dt``."""
+    X, Y, Z = gsm_basis(dt)
+    return (_dot(vel_km_s, X), _dot(vel_km_s, Y), _dot(vel_km_s, Z))
+
+
+def eci_velocity_to_gsm(vel_km_s, dt):
+    """ECI velocity (km/s) -> GSM velocity (km/s).
+
+    ECI->ECEF is a rotation about +Z by -GMST (same rotation as positions,
+    ``eci_to_ecef``), then ECEF->GSM via the GSM basis at ``dt``.
+    This is NOT a finite difference of GSM positions.
+    """
+    return ecef_velocity_to_gsm(eci_to_ecef(vel_km_s, dt), dt)

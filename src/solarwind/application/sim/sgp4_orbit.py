@@ -25,7 +25,7 @@ except ImportError:  # pragma: no cover
 
 from solarwind.domain.coords.time_frames import _as_utc
 from solarwind.domain.types import OrbitPoint
-from solarwind.domain.coords.gsm import RE_KM, classify_orbit_point, ecef_to_gsm, eci_to_ecef
+from solarwind.domain.coords.gsm import RE_KM, classify_orbit_point, ecef_to_gsm, eci_to_ecef, eci_velocity_to_gsm
 from solarwind.domain.models.fields import subsolar_magnetopause_re
 
 
@@ -96,6 +96,7 @@ def propagate_point(sat, dt, r_mp_re):
     gsm_re = ecef_to_gsm(ecef_re, dt)
     regime = classify_orbit_point(*gsm_re, r_mp_re)
     return OrbitPoint(time=dt, eci_km=tuple(pos), velocity_km_s=tuple(vel),
+                     velocity_gsm_kms=eci_velocity_to_gsm(tuple(vel), dt),
                      ecef_re=ecef_re, gsm_re=gsm_re, r_mp_re=r_mp_re,
                      regime=regime)
 
