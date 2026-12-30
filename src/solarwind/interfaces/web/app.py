@@ -172,9 +172,9 @@ def _cockpit_html(scene):
     pdisp = _disp(scene.get("p_dyn_npa"), "%.2f"); rmdisp = _disp(scene.get("r_mp_re"), "%.1f")
     bzdisp = _disp(scene.get("bz_gsm_nt"), "%+.1f"); dtdisp = _disp(scene.get("dst_nt", 0), "%.1f")
     return f"""<!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>Telemetry Cockpit</title>
+<html><head><meta charset="utf-8"><meta name='viewport' content='width=device-width, initial-scale=1, viewport-fit=cover'><title>Telemetry Cockpit</title>
 <style>
-html,body{{height:100vh;margin:0;overflow:hidden}}
+html,body{{height:100vh;margin:0;overflow:hidden;overflow-x:hidden}}
 body{{background:#05070d;color:#d8e6f5;font-family:monospace}}
 header{{display:flex;gap:12px;align-items:center;padding:5px 12px;border-bottom:1px solid #223;background:#0a1220;font-size:13px}}
 .badge{{padding:3px 8px;border-radius:4px;font-weight:bold}} .live{{background:#1d7a3a}} .fallback{{background:#8a5a00}}
@@ -191,9 +191,9 @@ main{{display:flex;gap:10px;padding:8px 10px;height:64vh}}
 #slice2d{{width:100%;height:34vh;background:#05070d;border:1px solid #223}}
 #timeline{{display:flex;gap:10px;align-items:center;padding:6px 12px;border-top:1px solid #223;font-size:13px}}
 #timeline input[type=range]{{flex:1}}
-footer{{padding:4px 12px calc(4px + env(safe-area-inset-bottom, 0px));color:#9ab;font-size:12px}}
+footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9ab;font-size:12px}}
 @media (max-width: 900px) {{
-  html,body{{height:auto;overflow:auto}}
+  html,body{{height:auto;overflow:auto;overflow-x:hidden}}
   header{{flex-wrap:wrap}}
   main{{flex-direction:column;height:auto}}
   #scene-wrap{{flex:none;height:55vh;min-height:360px}}
