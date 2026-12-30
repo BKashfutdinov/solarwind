@@ -1,6 +1,7 @@
 import os, sys, math
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import urllib.error
 import pytest
 from datetime import datetime, timezone
 
@@ -121,3 +122,35 @@ def test_record_validation():
         OmniRecord(timestamp=utc(2024, 1, 1), resolution="hourly", speed_km_s=-1.0)
     with pytest.raises(OmniValidationError):  # naive timestamp
         OmniRecord(timestamp=datetime(2024, 1, 1), resolution="hourly")
+
+def test_negative_fill_values_become_nan():
+    # Negative dummy values for B / Dst / E-field must be treated as missing.
+    line = OMNI2_LINE.replace("4.0 -3.0 -0.6 -2.8 -1.3", "-999.9 -999.9 -999.9 -999.9 -999.9")  # words 13,16,17 = bx/by/bz
+    r = parse_omni2_line(line)
+    assert math.isnan(r.bx_gsm) and math.isnan(r.by_gsm) and math.isnan(r.bz_gsm)
+    # Negative Dst fill dummy (e.g. -99999) -> NaN, not a range error.
+    line2 = OMNI2_LINE.replace(" 0 20 ", " -99999 20 ")
+    assert math.isnan(parse_omni2_line(line2).dst_nt)
+
+def test_extra_range_validation_via_post_init():
+    # Extra fields in _RANGES are validated by the single helper.
+    with pytest.raises(OmniValidationError):
+        OmniRecord(timestamp=utc(2024, 1, 1), resolution="hourly",
+                   extra={"electric_field_mv_m": 999.99})
+    assert OmniRecord(timestamp=utc(2024, 1, 1), resolution="hourly",
+                      extra={"electric_field_mv_m": -50.0}).extra["electric_field_mv_m"] == -50.0
+    assert OmniRecord(timestamp=utc(2024, 1, 1), resolution="hourly").extra == {}
+
+def test_fetch_404_fails_immediately():
+    calls = {"n": 0}
+    def not_found(url, timeout):
+        calls["n"] += 1
+        raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+    with pytest.raises(OmniFetchError):
+        fetch_bytes("http://x/missing", retries=3, backoff=0.001, fetcher=not_found)
+    assert calls["n"] == 1  # no retry on 404 by default
+    calls["n"] = 0
+    with pytest.raises(OmniFetchError):
+        fetch_bytes("http://x/missing", retries=2, backoff=0.001,
+                    fetcher=not_found, retry_404=True)
+    assert calls["n"] == 2  # configurable retry opt-in
