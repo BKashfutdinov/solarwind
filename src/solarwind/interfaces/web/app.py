@@ -129,7 +129,16 @@ main{{display:flex;gap:10px;padding:8px 10px;height:64vh}}
 #slice2d{{width:100%;height:34vh;background:#05070d;border:1px solid #223}}
 #timeline{{display:flex;gap:10px;align-items:center;padding:6px 12px;border-top:1px solid #223;font-size:13px}}
 #timeline input[type=range]{{flex:1}}
-footer{{padding:4px 12px;color:#9ab;font-size:12px}}
+footer{{padding:4px 12px calc(4px + env(safe-area-inset-bottom, 0px));color:#9ab;font-size:12px}}
+@media (max-width: 900px) {{
+  html,body{{height:auto;overflow:auto}}
+  header{{flex-wrap:wrap}}
+  main{{flex-direction:column;height:auto}}
+  #scene-wrap{{flex:none;height:55vh;min-height:360px}}
+  #panel{{flex:none;width:100%;max-height:none}}
+  #panel label{{display:inline-block;margin:3px 8px 3px 0}}
+  #slice2d{{height:55vh;min-height:360px}}
+}}
 </style></head><body>
 <header>
 <span class="badge {badge_cls}" id="badge">{badge}</span>
@@ -164,21 +173,22 @@ footer{{padding:4px 12px;color:#9ab;font-size:12px}}
 <h3>MLT</h3><div id="mlt">—</div>
 <h3>ALT</h3><div id="alt">r_re = <span id="r-re">—</span> R_E &middot; alt_km &approx; <span id="alt-km">—</span> km</div>
 <h3>TLE</h3><label>Ephemeris: <select id="tle-control" aria-label="TLE control"{{" disabled" if scene.get("orbit_kind")=="lunar_transfer" else ""}}><option>{{scene.get("ephemeris_label") or scene.get("tle_preset") or "TLE"}}</option></select></label>{'<span id="tle-hint">SGP4 not used for TLI</span>' if scene.get("orbit_kind")=="lunar_transfer" else ''}
-<h3>LAYERS</h3>
+<h3>LAYERS</h3><details id="layers-details"><summary>Layers</summary>
 <label><input type="checkbox" data-layer="earth" checked> Earth</label>
 <label><input type="checkbox" data-layer="magnetopause" checked> Magnetopause</label>
 <label><input type="checkbox" data-layer="bow_shock" checked> Bow shock</label>
 <label><input type="checkbox" data-layer="field_line" checked> Field lines</label>
 <label><input type="checkbox" data-layer="orbit" checked> Orbit track</label>
-<label><input type="checkbox" data-layer="dipole" checked> Dipole axis</label>
+<label><input type="checkbox" data-layer="dipole" checked> Dipole axis</label></details>
 <div id="slice-wrap">
 <div class="slice-head"><span>Plane</span>
 <select id="plane-selector" aria-label="Plane selector">
 <option value="3d">3D</option><option value="xz" selected>X-Z</option><option value="xy">X-Y</option><option value="yz">Y-Z</option></select>
 </div>
-<svg id="slice2d" viewBox="0 0 900 360" preserveAspectRatio="none">
+<svg id="slice2d" viewBox="0 0 900 360" preserveAspectRatio="xMidYMid meet">
+<defs><marker id="tail-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#ff8c1a"/></marker></defs>
 <g id="slice-xz-g">
-{poly(sl_xz.get('bow_shock', {}), 'z', 'rgba(79,195,247,0.18)')}{poly(sl_xz.get('magnetopause', {}), 'z', 'rgba(47,214,126,0.18)')}<rect x="{450.0-20*scale2d:.1f}" y="{180.0-scale2d:.1f}" width="{12*scale2d:.1f}" height="{2*scale2d:.1f}" fill="rgba(255,90,90,0.25)"/>
+{poly(sl_xz.get('bow_shock', {}), 'z', 'rgba(79,195,247,0.18)')}{poly(sl_xz.get('magnetopause', {}), 'z', 'rgba(47,214,126,0.18)')}<g><rect x="{450.0-20*scale2d:.1f}" y="{180.0-scale2d:.1f}" width="{12*scale2d:.1f}" height="{2*scale2d:.1f}" fill="rgba(255,90,90,0.55)" stroke="#ff5a5a" stroke-width="1.5" stroke-dasharray="5 3"/><line x1="{450.0-20*scale2d:.1f}" y1="180" x2="{450.0-8*scale2d:.1f}" y2="180" stroke="#ff5a5a" stroke-width="2"/><line x1="{450.0-8*scale2d:.1f}" y1="180" x2="{450.0-20*scale2d:.1f}" y2="180" stroke="#ff8c1a" stroke-width="2" marker-end="url(#tail-arrow)"/><text x="{450.0-20*scale2d:.1f}" y="{180.0-1.6*scale2d:.1f}" fill="#ff8c1a">tail toward -X</text></g>
 {belt_circles('z')}
 <polyline points="{_svg_path(pts(sl_xz.get('magnetopause', {}), 'z'), scale=scale2d)}" fill="none" stroke="#ff8c1a" stroke-width="2"/>
 <polyline points="{_svg_path(pts(sl_xz.get('bow_shock', {}), 'z'), scale=scale2d)}" fill="none" stroke="#2fd67e" stroke-width="1.5" stroke-dasharray="4 3"/>
@@ -186,7 +196,7 @@ footer{{padding:4px 12px;color:#9ab;font-size:12px}}
 <text x="8" y="14" fill="#8fd7ff">+Z North</text><text x="880" y="14" text-anchor="end" fill="#8fd7ff">+X Sun</text>
 </g>
 <g id="slice-xy-g" style="display:none">
-{poly(sl_xy.get('bow_shock', {}), 'y', 'rgba(79,195,247,0.18)')}{poly(sl_xy.get('magnetopause', {}), 'y', 'rgba(47,214,126,0.18)')}<rect x="{450.0-20*scale2d:.1f}" y="{180.0-scale2d:.1f}" width="{12*scale2d:.1f}" height="{2*scale2d:.1f}" fill="rgba(255,90,90,0.25)"/>
+{poly(sl_xy.get('bow_shock', {}), 'y', 'rgba(79,195,247,0.18)')}{poly(sl_xy.get('magnetopause', {}), 'y', 'rgba(47,214,126,0.18)')}<g><rect x="{450.0-20*scale2d:.1f}" y="{180.0-scale2d:.1f}" width="{12*scale2d:.1f}" height="{2*scale2d:.1f}" fill="rgba(255,90,90,0.55)" stroke="#ff5a5a" stroke-width="1.5" stroke-dasharray="5 3"/><line x1="{450.0-20*scale2d:.1f}" y1="180" x2="{450.0-8*scale2d:.1f}" y2="180" stroke="#ff5a5a" stroke-width="2"/><line x1="{450.0-8*scale2d:.1f}" y1="180" x2="{450.0-20*scale2d:.1f}" y2="180" stroke="#ff8c1a" stroke-width="2" marker-end="url(#tail-arrow)"/><text x="{450.0-20*scale2d:.1f}" y="{180.0-1.6*scale2d:.1f}" fill="#ff8c1a">tail toward -X</text></g>
 {belt_circles('y')}
 <polyline points="{_svg_path(pts(sl_xy.get('magnetopause', {}), 'y'), scale=scale2d)}" fill="none" stroke="#ff8c1a" stroke-width="2"/>
 <polyline points="{_svg_path(pts(sl_xy.get('bow_shock', {}), 'y'), scale=scale2d)}" fill="none" stroke="#2fd67e" stroke-width="1.5" stroke-dasharray="4 3"/>
@@ -202,7 +212,7 @@ footer{{padding:4px 12px;color:#9ab;font-size:12px}}
 </g>
 <line id="vel2d" x1="450" y1="180" x2="450" y2="180" stroke="#ff5a5a" stroke-width="2"/>
 <circle id="sat2d" cx="450" cy="180" r="5" fill="#ff5a5a"/>
-</svg><div id="slice-note">Zones (light fill, schematic): magnetosphere (green fill) inside orange magnetopause; magnetosheath between orange magnetopause and green dashed bow shock; tail/plasma-sheet band (red) at x &minus;20&ndash;&minus;8 R_E; radiation belts (yellow dashed rings, schematic radii 1.5&ndash;4.5 R_E). Axes: +X Sun, +Z North (X&minus;Y Dusk).</div>
+</svg><div id="slice-note">Zones (light fill, schematic): magnetosphere (green fill) inside orange magnetopause; magnetosheath between orange magnetopause and green dashed bow shock; tail/plasma-sheet band (red) at x &minus;20&ndash;&minus;8 R_E; radiation belts (yellow dashed rings, schematic radii 1.5&ndash;4.5 R_E). Axes: X-Z plane: +X Sun (Sun direction), +Z North; X-Y plane: +X Sun, +Y Dusk; Y-Z plane: +Y Dusk, +Z North.</div>
 </div>
 <div id="scale-bar" style="margin:4px 0;font-size:12px;color:#8fd7ff" title="Scale bar: 10 R_E in GSM (Earth-centre origin)"><span style="display:inline-block;width:{10*scale2d:.0f}px;border-bottom:2px solid #8fd7ff;border-left:1px solid #8fd7ff;border-right:1px solid #8fd7ff"></span> 10 R_E
 </aside>
@@ -214,7 +224,7 @@ footer{{padding:4px 12px;color:#9ab;font-size:12px}}
 <input type="range" id="scrub" min="0" max="{max(len(orb)-1, 0)}" value="{now_idx}" step="1">
 <span id="current-time-regime">{initial_time} &middot; {now_p.get('regime', '')}</span>
 </div>
-<footer>Empirical model (IGRF n&lt;=4, Shue/Fairfield), not MHD. GSM: +X Sun, +Y Dusk, +Z North. Drivers from L1 (NOAA SWPC RTSW); boundaries/regimes computed in GSM relative to Earth centre with current R_mp = {scene.get("r_mp_re")} R_E.</footer>
+<footer>Empirical model (IGRF n&lt;=4, Shue/Fairfield), not MHD. GSM: +X Sun, +Y Dusk, +Z North. Drivers from L1 (NOAA SWPC RTSW); boundaries/regimes computed in GSM relative to Earth centre.</footer>
 <script type="application/json" id="scene-data">{scene_json}</script>
 <script>
 const scene=JSON.parse(document.getElementById('scene-data').textContent);
@@ -298,6 +308,7 @@ document.getElementById('scale-switch').addEventListener('change',e=>{{const g=g
  if(mode==='auto' && scene.orbit_kind==='lunar_transfer') rng=[[-75,25],[-65,65]];
  if(mode==='auto') rng=[[-25,16],[-16,16]];
  Plotly.relayout(g,{{'scene.xaxis.range':rng[0],'scene.yaxis.range':rng[1],'scene.zaxis.range':rng[1]}},0);}});
+const layersDetails=document.getElementById('layers-details'); if(layersDetails && window.matchMedia('(min-width: 901px)').matches) layersDetails.open=true;
 update(idx);
 </script></body></html>"""
 @app.get("/", response_class=HTMLResponse)
