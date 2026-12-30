@@ -166,11 +166,15 @@ def _cockpit_html(scene):
     ephemeris_label = html.escape(str(scene.get("ephemeris_label") or scene.get("tle_preset") or "TLE"))
     tle_disabled = " disabled" if scene.get("orbit_kind") == "lunar_transfer" else ""
     tle_hint = '<span id="tle-hint">SGP4 not used for TLI</span>' if scene.get("orbit_kind") == "lunar_transfer" else ""
+    def _esc(v):
+        return html.escape(str(v))
     def _disp(v, fmt):
         try: return fmt % float(v)
         except Exception: return str(v)
     pdisp = _disp(scene.get("p_dyn_npa"), "%.2f"); rmdisp = _disp(scene.get("r_mp_re"), "%.1f")
     bzdisp = _disp(scene.get("bz_gsm_nt"), "%+.1f"); dtdisp = _disp(scene.get("dst_nt", 0), "%.1f")
+    badge_esc = html.escape(badge); badge_cls_esc = html.escape(badge_cls); pdisp_esc = html.escape(pdisp); rmdisp_esc = html.escape(rmdisp); bzdisp_esc = html.escape(bzdisp); dtdisp_esc = html.escape(dtdisp)
+    pdyn_esc = html.escape(str(scene.get("p_dyn_npa"))); rmp_esc = html.escape(str(scene.get("r_mp_re"))); bz_esc = html.escape(str(scene.get("bz_gsm_nt"))); dst_esc = html.escape(str(scene.get("dst_nt", 0))); time_esc = html.escape(_fmt_timestamp_utc(scene.get("timestamp_utc", ""))); initial_time_esc = html.escape(initial_time); regime_esc = html.escape(str(now_p.get("regime", "")))
     return f"""<!DOCTYPE html>
 <html><head><meta charset="utf-8"><meta name='viewport' content='width=device-width, initial-scale=1, viewport-fit=cover'><title>Telemetry Cockpit</title>
 <style>
@@ -186,7 +190,7 @@ main{{display:flex;gap:10px;padding:8px 10px;height:64vh}}
 #panel{{display:flex;flex-direction:column;gap:4px}}
 #scene-wrap{{flex:0 0 58%;min-height:0}}
 #panel{{flex:0 0 42%;border:1px solid #223;background:#0a1220;padding:8px;overflow:auto}}
-#panel h3{{margin:5px 0}} label{{display:block;margin:3px 0;font-size:13px}}
+#panel h3{{margin:5px 0}} label{{display:block;margin:3px 0;font-size:13px}} #regime,#mlt,#alt,#tle-hint{{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}} #regime,#mlt,#alt{{white-space:nowrap}} #alt{{white-space:nowrap}}
 #slice-wrap{{border-top:1px solid #223;padding:4px 0}}
 #slice-wrap .slice-head{{display:flex;gap:8px;align-items:center;font-size:13px;margin:4px 0}}
 #slice2d{{width:100%;height:34vh;background:#05070d;border:1px solid #223}}
@@ -207,11 +211,11 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
   #timeline{{flex-wrap:wrap}}
 }}
 </style></head><body>
-<header title="L1 measurement point ->
-<div class="header-row-1"><span class="badge {badge_cls}" id="badge">{badge}</span>
-<span id="m-time" style="display:block" title="Drivers measured at L1 (NOAA SWPC RTSW); boundaries and regimes computed in GSM relative to Earth centre using current R_mp.">{_fmt_timestamp_utc(scene.get("timestamp_utc", ""))}</span>
+<header title="L1 measurement point - GSM calculation">
+<div class="header-row-1"><span class="badge {badge_cls_esc}" id="badge">{badge_esc}</span>
+<span id="m-time" style="display:block" title="Drivers measured at L1 (NOAA SWPC RTSW); boundaries and regimes computed in GSM relative to Earth centre using current R_mp.">{time_esc}</span>
 <button id="btn-refresh">Refresh</button></div>
-<div class="header-row-2" aria-label="Metrics"><span class="metric" title="P_dyn exact: {scene.get('p_dyn_npa')} nPa">P_dyn <b id="m-pdyn">{pdisp}</b> nPa</span><span class="metric" title="R_mp exact: {scene.get('r_mp_re')} R_E">R_mp <b id="m-rmp">{rmdisp}</b> R_E</span><span class="metric" title="Bz exact: {scene.get('bz_gsm_nt')} nT">Bz <b id="m-bz">{bzdisp}</b> nT</span><span class="metric" title="Dst exact: {scene.get('dst_nt', 0)} nT">Dst <b id="m-dst">{dtdisp}</b> nT</span></div>
+<div class="header-row-2" aria-label="Metrics"><span class="metric" title="P_dyn exact: {pdyn_esc} nPa">P_dyn <b id="m-pdyn">{pdisp_esc}</b> nPa</span><span class="metric" title="R_mp exact: {rmp_esc} R_E">R_mp <b id="m-rmp">{rmdisp_esc}</b> R_E</span><span class="metric" title="Bz exact: {bz_esc} nT">Bz <b id="m-bz">{bzdisp_esc}</b> nT</span><span class="metric" title="Dst exact: {dst_esc} nT">Dst <b id="m-dst">{dtdisp_esc}</b> nT</span></div>
 <div class="header-row-3"><label style="white-space:nowrap">Orbit <select id="orbit-selector" aria-label="Orbit selector">
 <option value="vanguard"{{" selected" if scene.get("tle_preset")=="vanguard" else ""}}>Vanguard-1 TLE</option>
 <option value="low_inclination"{{" selected" if scene.get("tle_preset")=="low_inclination" else ""}}>Low Inclination TLE</option>
@@ -285,7 +289,7 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 <span id="timeline-label">T+0h .. T+{(int((_dt.fromisoformat(orb[-1]["time"])-_dt.fromisoformat(orb[0]["time"])).total_seconds()//3600) if orb and len(orb)>1 else 0)}h</span>
 <button id="play">Play</button><button id="pause">Pause</button>
 <input type="range" id="scrub" min="0" max="{max(len(orb)-1, 0)}" value="{now_idx}" step="1">
-<span id="current-time-regime">{initial_time} &middot; {now_p.get('regime', '')}</span>
+<span id="current-time-regime">{initial_time_esc} &middot; {regime_esc}</span>
 </div>
 <footer>L1 measurement point -> GSM calculation. Empirical model (IGRF n&lt;=4, Shue/Fairfield), not MHD. GSM: +X Sun, +Y Dusk, +Z North. Drivers from L1 (NOAA SWPC RTSW); boundaries/regimes computed in GSM relative to Earth centre.</footer>
 <script type="application/json" id="scene-data">{scene_json}</script>
