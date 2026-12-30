@@ -164,13 +164,14 @@ TLE --(sgp4, WGS84)--> ECI (km) --GMST--> ECEF (R_E)
 - `parse_tle` accepts a 2- or 3-line TLE (string or list of lines),
   validates line prefixes, minimum 68 characters, and checksums
   (when available), then builds `sgp4.api.Satrec`.
-- `gmst_deg` and `eci_to_ecef` rotate ECI → ECEF by −GMST.
-- `sun_position_eci` is a low-precision Meeus ephemeris
-  (~0.01° accuracy, ample for the GSM X axis).
-- `gsm_basis(dt)` builds the GSM basis in ECEF: **X** toward the Sun,
-  **Z** = ECEF +Z (dipole axis) projected perpendicular to X,
-  **Y** = **Z** × **X** (right-handed). `ecef_to_gsm` / `eci_to_gsm`
-  project positions onto that basis.
+All conversions live in `coords/gsm.py` (not a stub): `gmst_deg` and
+`eci_to_ecef` rotate ECI → ECEF by −GMST, `sun_position_eci` is a
+low-precision Meeus ephemeris (~0.01° accuracy, ample for the GSM X
+axis), `gsm_basis(dt)` builds the GSM basis in ECEF (**X** toward the
+Sun, **Z** = ECEF +Z projected perpendicular to X, **Y** = **Z** × **X**,
+right-handed), and `ecef_to_gsm` / `eci_to_gsm` project positions onto
+that basis. `sim/sgp4_orbit.py` only propagates with SGP4 and
+orchestrates these conversions (plus MLT/regime classification).
 - `propagate_time_series(tle, start, end=None, step=None, times=None,
   r_mp_re=None, p_dyn_npa=None, bz_nt=None)` returns `OrbitPoint`
   records (time, ECI position/velocity, ECEF and GSM positions,
@@ -182,10 +183,10 @@ TLE --(sgp4, WGS84)--> ECI (km) --GMST--> ECEF (R_E)
 entry point: fetch SWPC wind/mag, compute `P_dyn` and `R_mp`, and
 classify a fixed position (the GEO point by default).
 
-`coords/gsm.py` currently provides only `magnitude` and
-`classify_orbit_point` (a prototype placeholder — no rotation
-matrix); the real ECI/ECEF→GSM conversion lives in
-`sim/sgp4_orbit.py` as above.
+`coords/gsm.py` provides `magnitude`, `classify_orbit_point`, and
+the full ECI→ECEF→GSM conversion chain (`gmst_deg`, `eci_to_ecef`,
+`sun_position_eci`, `gsm_basis`, `ecef_to_gsm`, `eci_to_gsm`);
+`sim/sgp4_orbit.py` imports these and only propagates/orchestrates.
 
 ## Web interface (`viz/web.py`, port 8003)
 
@@ -321,9 +322,11 @@ Coverage:
 - **Live data.** `ingest/swpc.py` fetches the newest valid record
   only (no SWPC caching/history); if SWPC is unreachable the web
   scene silently falls back to nominal drivers, marked `live=False`.
-- **Coordinates.** `coords/gsm.py` is a classification placeholder
-  only; the GSM basis uses a low-precision solar ephemeris and a
-  geographic-axis dipole approximation in `sim/sgp4_orbit.py`.
+- **Coordinates.** `coords/gsm.py` implements the full
+  ECI→ECEF→GSM chain (GMST, low-precision solar ephemeris,
+  geographic-axis dipole approximation for the GSM basis); the
+  ephemeris/basis approximations limit GSM accuracy, but
+  `sim/sgp4_orbit.py` only propagates/orchestrates.
 - **Orbit accuracy.** SGP4/TLE propagation degrades as TLEs age;
   no TLE fetching or decay handling is built in. The default
   built-in TLE is the `sgp4` Vanguard-1 test element.
