@@ -42,6 +42,21 @@ def serialize_scene(scene) -> dict:
                 "bow_shock": _contour(s.bow_shock, "yz" if s is scene.slice_yz else ("z" if s is scene.slice_xz else "y")),
                 "earth": _contour(s.earth, "yz" if s is scene.slice_yz else ("z" if s is scene.slice_xz else "y")),
                 "p_dyn_npa": _r4(s.p_dyn_npa), "bz_gsm_nt": _r4(s.bz_gsm_nt)}
+
+    def _orbit_entry(p):
+        def _num(v):
+            return _r4(v) if v is not None else None
+        return {"time": p.time.isoformat(), "gsm_re": [_r4(v) for v in p.gsm_re],
+                "mlt": _r3(p.mlt), "regime": p.regime, "r_mp": _r3(p.r_mp),
+                "r_re": _r4(p.r_re), "alt_re": _r4(p.alt_re),
+                "velocity_gsm_kms": [_r4(v) for v in p.velocity_gsm_kms],
+                "source_tag": getattr(p, "source_tag", None),
+                "lag_min": _num(getattr(p, "lag_min", None)),
+                "local_n_cm3": _num(getattr(p, "local_n_cm3", None)),
+                "local_v_kms": _num(getattr(p, "local_v_kms", None)),
+                "local_p_dyn_npa": _num(getattr(p, "local_p_dyn_npa", None)),
+                "local_bz_nt": _num(getattr(p, "local_bz_nt", None)),
+                "condition_note": getattr(p, "condition_note", "")}
     return {
         "timestamp_utc": scene.timestamp_utc.isoformat(), "live": bool(scene.live),
         "dst_nt": _r4(scene.dst_nt), "bz_gsm_nt": _r4(scene.bz_gsm_nt),
@@ -68,8 +83,6 @@ def serialize_scene(scene) -> dict:
         "suggested_window_minutes": getattr(scene, "suggested_window_minutes", 30),
         "scene_range_re": _r4(getattr(scene, "scene_range_re", 25.0)),
         "moon_marker_gsm": ([_r4(v) for v in scene.moon_marker_gsm] if getattr(scene, "moon_marker_gsm", None) else None),
-        "orbit": [{"time": p.time.isoformat(), "gsm_re": [_r4(v) for v in p.gsm_re],
-                   "mlt": _r3(p.mlt), "regime": p.regime, "r_mp": _r3(p.r_mp),
-                   "r_re": _r4(p.r_re), "alt_re": _r4(p.alt_re),
-                   "velocity_gsm_kms": [_r4(v) for v in p.velocity_gsm_kms]} for p in scene.orbit],
+        "orbit": [_orbit_entry(p) for p in scene.orbit],
+        "space_weather_profile": [_orbit_entry(p) for p in scene.orbit],
     }

@@ -191,7 +191,7 @@ body{{background:#05070d;color:#d8e6f5;font-family:monospace}}
 header{{display:flex;gap:12px;align-items:center;padding:5px 12px;border-bottom:1px solid #223;background:#0a1220;font-size:13px}}
 .header-row-1,.header-row-2,.header-row-3{{display:flex;gap:12px;align-items:center}}
 .badge{{padding:3px 8px;border-radius:4px;font-weight:bold}} .live{{background:#1d7a3a}} .fallback{{background:#8a5a00}}
-.metric{{white-space:nowrap}} .metric b{{color:#8fd7ff}}
+.metric{{white-space:nowrap}} .metric b{{color:#8fd7ff}} #local-block.highlight,#local-panel.highlight{{outline:2px solid #ff8c1a;background:#2a1a00}} #local-block{{display:flex;gap:10px;align-items:center;padding:4px 12px;border-bottom:1px solid #223;background:#0a1220;font-size:13px;flex-wrap:wrap}}
 button{{background:#16263a;color:#d8e6f5;border:1px solid #335;padding:4px 8px;cursor:pointer;font-size:12px}}
 #legend-row{{display:flex;gap:16px;align-items:center;padding:4px 12px;border-bottom:1px solid #223;background:#0a1220;font-size:12px;white-space:nowrap;overflow:hidden}}
 main{{display:flex;gap:10px;padding:8px 10px;height:64vh}}
@@ -224,6 +224,7 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 <span id="m-time" style="display:block" title="Drivers measured at L1 (NOAA SWPC RTSW); boundaries and regimes computed in GSM relative to Earth centre using current R_mp.">{time_esc}</span>
 <button id="btn-refresh">Refresh</button></div>
 <div class="header-row-2" aria-label="Metrics"><span class="metric" title="P_dyn exact: {pdyn_esc} nPa">P_dyn <b id="m-pdyn">{pdisp_esc}</b> nPa</span><span class="metric" title="R_mp exact: {rmp_esc} R_E">R_mp <b id="m-rmp">{rmdisp_esc}</b> R_E</span><span class="metric" title="Bz exact: {bz_esc} nT">Bz <b id="m-bz">{bzdisp_esc}</b> nT</span><span class="metric" title="Dst exact: {dst_esc} nT">Dst <b id="m-dst">{dtdisp_esc}</b> nT</span></div>
+<div id="local-block" aria-label="Local environment at orbit vs L1 source"><button id="view-l1" type="button">L1 Source</button><button id="view-local" type="button">At Orbit NOW</button><span id="local-view-label">LOCAL / AT NOW</span><span class="metric">regime <b id="h-local-regime">—</b></span><span class="metric">n <b id="h-local-n">—</b> cm^-3</span><span class="metric">v <b id="h-local-v">—</b> km/s</span><span class="metric">P_dyn <b id="h-local-pdyn">—</b> nPa</span><span class="metric">Bz <b id="h-local-bz">—</b> nT</span><span class="metric">lag <b id="h-local-lag">—</b> min</span><span class="metric">source <b id="h-local-source">—</b></span><span id="h-local-note">—</span><span id="l1-view" style="display:none" class="metric">L1 SOURCE</span></div>
 <div class="header-row-3"><label style="white-space:nowrap">Orbit <select id="orbit-selector" aria-label="Orbit selector">
 <option value="vanguard"{{" selected" if scene.get("tle_preset")=="vanguard" else ""}}>Vanguard-1 TLE</option>
 <option value="low_inclination"{{" selected" if scene.get("tle_preset")=="low_inclination" else ""}}>Low Inclination TLE</option>
@@ -253,6 +254,8 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 <h3>REGIME</h3><div id="regime">—</div>
 <h3>MLT</h3><div id="mlt">—</div>
 <h3>ALT</h3><div id="alt">r_re = <span id="r-re">—</span> R_E &middot; alt_km &approx; <span id="alt-km">—</span> km</div>
+<h3>LOCAL / AT ORBIT</h3><div id="local-panel"><div id="lp-regime">—</div><div id="lp-source">—</div><div id="lp-lag">—</div><div id="lp-n">—</div><div id="lp-v">—</div><div id="lp-pdyn">—</div><div id="lp-bz">—</div><div id="lp-note">—</div></div>
+<h3>L1 SOURCE</h3><div id="l1-panel">L1 source values (header row)</div>
 <h3>TLE</h3><label>Ephemeris: <select id="tle-control" aria-label="TLE control"{tle_disabled}><option id="ephemeris-option">{ephemeris_label}</option></select></label>{tle_hint}
 <h3>LAYERS</h3><details id="layers-details"><summary>Layers</summary>
 <label><input type="checkbox" data-layer="earth" checked> Earth</label>
@@ -293,6 +296,7 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 <text x="20" y="20" fill="#8fd7ff">+Z North</text><text x="860" y="20" text-anchor="end" fill="#8fd7ff">+Y Dusk</text>
 </g>
 <text id="slice-inset" x="20" y="340" fill="#8fd7ff" style="display:none">Inset: r&gt;20 R_E (auto-scale)</text><line id="vel2d" x1="450" y1="180" x2="450" y2="180" stroke="#ff5a5a" stroke-width="2"/>
+<g id="orbit-points-2d"></g>
 <circle id="sat2d" cx="450" cy="180" r="5" fill="#ff5a5a"/>
 </svg><div id="slice-note">Reference orbits (dashed, single scale, honest projection; auto-scale/inset for r&gt;20 R_E): GEO 6.6, Moon ~60.3, L1 260 R_E. Zones (schematic): magnetosphere (green, inside orange magnetopause); magnetosheath (orange to green dashed bow shock); tail band (red); belts (yellow dashed). X-Z plane: +X Sun (Sun direction), +Z North; X-Y plane: +X Sun, +Y Dusk; Y-Z plane: +Y Dusk, +Z North.</div>
 </div>
@@ -320,6 +324,11 @@ function setPlane(mode){{ sliceMode=mode; const sel=document.getElementById('pla
  update(idx);}}
 function fmtTime(iso){{try{{const d=new Date(iso); return String(d.getUTCHours()).padStart(2,'0')+':'+String(d.getUTCMinutes()).padStart(2,'0')+':'+String(d.getUTCSeconds()).padStart(2,'0')+' UTC';}}catch(e){{return iso;}}}}
 function gd(){{return document.querySelector('.plotly-graph-div');}}
+let localView='local';
+function setLocalView(mode){{ localView=mode; const lb=document.getElementById('local-block'); const l1=document.getElementById('l1-view'); if(lb) lb.style.display=mode==='l1'?'':'none'; if(l1) l1.style.display=mode==='l1'?'':'none'; const lbl=document.getElementById('local-view-label'); if(lbl) lbl.textContent=mode==='l1'?'L1 SOURCE':'LOCAL / AT NOW'; }}
+function renderLocal(p){{ if(!p) return; const set=(id,v)=>{{const el=document.getElementById(id); if(el) el.textContent=(v===null||v===undefined||v==='')?'— (shielded / n/a)':String(v);}}; set('h-local-regime',p.regime); set('h-local-n',p.local_n_cm3); set('h-local-v',p.local_v_kms); set('h-local-pdyn',p.local_p_dyn_npa); set('h-local-bz',p.local_bz_nt); set('h-local-lag',p.lag_min); set('h-local-source',p.source_tag); set('h-local-note',p.condition_note); set('lp-regime',p.regime); set('lp-source',p.source_tag); set('lp-lag',(p.lag_min===null||p.lag_min===undefined)?'—':p.lag_min+' min'); set('lp-n',(p.local_n_cm3===null||p.local_n_cm3===undefined)?'n: shielded / n/a':p.local_n_cm3+' cm^-3'); set('lp-v',(p.local_v_kms===null||p.local_v_kms===undefined)?'v: shielded / n/a':p.local_v_kms+' km/s'); set('lp-pdyn',(p.local_p_dyn_npa===null||p.local_p_dyn_npa===undefined)?'P_dyn: shielded / n/a':p.local_p_dyn_npa+' nPa'); set('lp-bz',p.local_bz_nt); set('lp-note',p.condition_note); const hi=(p.regime==='magnetosphere'||p.regime==='magnetotail_or_sheath'); const lb=document.getElementById('local-block'), lp=document.getElementById('local-panel'); if(lb) lb.classList.toggle('highlight',hi); if(lp) lp.classList.toggle('highlight',hi); }}
+function renderOrbitPoints2D(){{ const g=document.getElementById('orbit-points-2d'); if(!g||!orb.length) return; const NS='http://www.w3.org/2000/svg'; g.innerHTML=''; orb.forEach((p,i)=>{{ const horiz=sliceMode==='yz'?p.gsm_re[1]:p.gsm_re[0]; const coord=sliceMode==='xz'?p.gsm_re[2]:(sliceMode==='yz'?p.gsm_re[2]:p.gsm_re[1]); const c=document.createElementNS(NS,'circle'); c.setAttribute('cx',450+horiz*{scale2d}); c.setAttribute('cy',180-coord*{scale2d}); c.setAttribute('r','3'); c.setAttribute('fill','rgba(255,255,255,0.85)'); c.setAttribute('data-idx',String(i)); c.setAttribute('style','cursor:pointer'); g.appendChild(c); }}); }}
+function bindOrbitPoints2D(){{ const g=document.getElementById('orbit-points-2d'); if(!g) return; g.querySelectorAll('circle').forEach(c=>{{ c.addEventListener('click',e=>{{ e.stopPropagation(); update(parseInt(c.getAttribute('data-idx'),10)); }}); c.addEventListener('mouseover',e=>{{ update(parseInt(c.getAttribute('data-idx'),10)); }}); }}); }}
 function findTrace(name){{const g=gd(); if(!g||!g.data) return -1; return g.data.findIndex(t=>t.name===name);}}
 function update(i){{ if(!orb.length || !Number.isInteger(i)) return;
  const idx0=Math.max(0,Math.min(orb.length-1,i));
@@ -330,7 +339,7 @@ function update(i){{ if(!orb.length || !Number.isInteger(i)) return;
  const mltVal=(p.mlt!==undefined && p.mlt!==null && p.mlt!=='') ? p.mlt
    : ((p.mlt_h!==undefined && p.mlt_h!==null && p.mlt_h!=='') ? p.mlt_h : null);
  if(mltVal!==null && Number.isFinite(Number(mltVal))) document.getElementById('mlt').textContent=Number(mltVal).toFixed(2)+' h';
- if(p.regime) document.getElementById('regime').textContent=p.regime;
+ if(p.regime) document.getElementById('regime').textContent=p.regime; renderLocal(p);
  const rRe=(p.r_re!==undefined && p.r_re!==null && p.r_re!=='') ? Number(p.r_re) : null;
  if(rRe!==null && Number.isFinite(rRe)) document.getElementById('r-re').textContent=rRe.toFixed(4);
  const altRe=(p.alt_re!==undefined && p.alt_re!==null && p.alt_re!=='') ? Number(p.alt_re)
@@ -353,6 +362,11 @@ function update(i){{ if(!orb.length || !Number.isInteger(i)) return;
    vel.setAttribute('x2',450+(horiz+vhoriz*0.05)*{scale2d}); vel.setAttribute('y2',180-(coord+vcoord*0.05)*{scale2d});}}
 }}
 document.getElementById('plane-selector').addEventListener('change',e=>setPlane(e.target.value));
+renderOrbitPoints2D(); bindOrbitPoints2D();
+function bindPlotlyOrbit(){{ const g=gd(); if(!g||!window.Plotly) return; const handler=(ev)=>{{ const pt=ev.points&&ev.points[0]; if(!pt||!pt.customdata) return; const idx0=Number(pt.customdata[0]); if(Number.isInteger(idx0)) update(idx0); }}; if(!g._orbitHoverBound){{ g.on('plotly_hover',handler); g.on('plotly_click',handler); g._orbitHoverBound=true; }} }}
+bindPlotlyOrbit();
+document.getElementById('view-l1').addEventListener('click',()=>setLocalView('l1'));
+document.getElementById('view-local').addEventListener('click',()=>setLocalView('local'));
 document.getElementById('scrub').addEventListener('input',e=>update(parseInt(e.target.value,10)));
 document.getElementById('play').addEventListener('click',()=>{{if(timer) return; timer=setInterval(()=>update(idx+1>=orb.length?0:idx+1),500);}});
 document.getElementById('pause').addEventListener('click',()=>{{clearInterval(timer); timer=null;}});
@@ -387,7 +401,7 @@ async function refetch(params){{try{{const resp=await fetch('/api/scene?' +param
  document.getElementById('m-time').textContent=fmtTime(d.timestamp_utc);
  const scrub=document.getElementById('scrub'); scrub.max=Math.max(orb.length-1,0); scrub.value=0;
  if(timer){{clearInterval(timer); timer=null;}}
- syncControlsFromResponse(d); await rebuildFigure(params); update(0);}}catch(e){{console.error('refetch failed',e); const st=document.getElementById('status'); if(st) st.textContent='Error: '+e.message;}}}}
+ syncControlsFromResponse(d); await rebuildFigure(params); bindPlotlyOrbit(); renderOrbitPoints2D(); bindOrbitPoints2D(); update(0);}}catch(e){{console.error('refetch failed',e); const st=document.getElementById('status'); if(st) st.textContent='Error: '+e.message;}}}}
 document.getElementById('btn-refresh').addEventListener('click',()=>refetch(currentParams()));
 function currentParams(){{const sel=document.getElementById('orbit-selector'); const preset=sel?sel.value:(scene.tle_preset||'vanguard');
  const wsel=document.getElementById('window-selector'); let w=wsel?wsel.value:String(scene.window_min||30);
