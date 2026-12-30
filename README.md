@@ -37,10 +37,10 @@ Four functional modules, implemented in five top-level packages:
 
 | Module | Packages | Responsibility |
 |---|---|---|
-| Data ingestion | `ingest/` | NOAA SWPC RTSW (L1) client; historical OMNI / SPDF fetch, parsing, validation, SQLite/Parquet caching. |
-| Coordinates & field models | `coords/`, `models/` | GSM helpers and regime classification; truncated IGRF internal field, dynamic pressure, magnetopause / bow-shock boundaries, Tsyganenko-style external field. |
-| Simulation | `sim/` | Simple live weather run at a fixed position; SGP4/TLE propagation to GSM with MLT/regime classification. |
-| Visualisation & web | `viz/` | 3D Plotly scene backend (`plot3d.py`), 2D slice plot (`plot2d.py`), FastAPI/uvicorn web interface (`web.py`). |
+| Data ingestion | `src/solarwind/infrastructure/ingest/` | NOAA SWPC RTSW (L1) client (`swpc.py`, `drivers.py`); historical OMNI / SPDF fetch, parsing, validation, SQLite/Parquet caching. |
+| Coordinates & field models | `src/solarwind/domain/` | GSM helpers and regime classification; truncated IGRF internal field, dynamic pressure, magnetopause / bow-shock boundaries, Tsyganenko-style external field; typed contracts in `domain/types.py`. |
+| Simulation | `src/solarwind/application/sim/` | Simple live weather run at a fixed position; SGP4/TLE propagation to GSM with MLT/regime classification. |
+| Visualisation & web | `src/solarwind/infrastructure/viz/`, `src/solarwind/interfaces/web/` | 3D Plotly scene backend (`plot3d.py`), 2D slice plot (`plot2d.py`), FastAPI/uvicorn web interface (`interfaces/web/app.py`); JSON serialization in `interfaces/web/schemas.py`. |
 
 Units throughout: positions in Earth radii (`R_E`), fields in nT,
 dynamic pressure in nPa, solar-wind speed in km/s, density in cm^-3.
@@ -48,7 +48,7 @@ The Earth radius used for SGP4 conversions is `6378.135 km` (WGS84).
 
 ## Data sources
 
-### NOAA SWPC RTSW — near-real-time L1 (`ingest/swpc.py`)
+### NOAA SWPC RTSW — near-real-time L1 (`src/solarwind/infrastructure/ingest/swpc.py`)
 
 | Endpoint | Contents |
 |---|---|
@@ -59,12 +59,12 @@ The Earth radius used for SGP4 conversions is `6378.135 km` (WGS84).
 `fetch_latest_valid(url, keys)` scans the JSON array backwards and
 returns the newest record where all requested fields are present
 (15 s timeout); it raises `RuntimeError` if no valid record exists.
-`viz/plot3d.py:fetch_drivers()` uses these helpers and falls back to
+`infrastructure/ingest/drivers.py:fetch_drivers()` uses these helpers and falls back to
 documented nominal drivers (`n=5 cm^-3`, `V=400 km/s`, `B=(0, 0, 0) nT`,
 `live=False`) when SWPC is unreachable, so the scene still renders
 offline — the banner/API clearly mark the data as non-live.
 
-### NASA SPDF OMNI — historical (`ingest/omni.py`)
+### NASA SPDF OMNI — historical (`src/solarwind/infrastructure/ingest/omni.py`)
 
 - **Hourly OMNI2**: `https://spdf.gsfc.nasa.gov/pub/data/omni/low_res_omni/omni2_{year}.dat`
   — 55 whitespace-separated fields; wind and IMF are already co-located
@@ -90,7 +90,7 @@ via the optional, lazily imported `pyarrow`.
 
 ## Models
 
-### Internal field — truncated IGRF (`models/fields.py`)
+### Internal field — truncated IGRF (`src/solarwind/domain/models/fields.py`)
 
 Gauss coefficients `g_n^m` / `h_n^m` for `n = 1..4` (dipole,
 quadrupole, octupole, hexadecupole) at the IGRF-13 epoch 2020.0,
@@ -119,7 +119,7 @@ R_mp    = max(5.0, bz_term * p_dyn**(-1/6.6))   # R_E
 
 `p_dyn <= 0` raises `ValueError`.
 
-### External field — Tsyganenko-style (`models/external_field.py`)
+### External field — Tsyganenko-style (`src/solarwind/domain/models/external.py`)
 
 `total_field = IGRF + external`, where the external field is the sum
 of three empirical current systems, parameterised by IMF, dynamic
@@ -143,7 +143,7 @@ closed-form empirical scalings — it is **not** a digitisation of the
 Tsyganenko coefficient tables, and must not be used for sub-nT
 field prediction.
 
-### Boundaries — Shue/Fairfield (`models/external_field.py`)
+### Boundaries — Shue/Fairfield (`src/solarwind/domain/models/external.py`)
 
 Both surfaces flare from their subsolar radius via
 `R(theta) = R_sub · (1 + A·(1 − cos theta))`, `theta` from the
@@ -154,7 +154,7 @@ sunward (+X) direction:
 - **Bow shock**: `A = 0.7`, subsolar distance `1.35 · R_sub`.
   `bow_shock_surface` / `is_inside_bow_shock`.
 
-## SGP4 / TLE pipeline (`sim/sgp4_orbit.py`)
+## SGP4 / TLE pipeline (`src/solarwind/application/sim/sgp4_orbit.py`)
 
 ```
 TLE --(sgp4, WGS84)--> ECI (km) --GMST--> ECEF (R_E)
@@ -170,7 +170,7 @@ low-precision Meeus ephemeris (~0.01° accuracy, ample for the GSM X
 axis), `gsm_basis(dt)` builds the GSM basis in ECEF (**X** toward the
 Sun, **Z** = ECEF +Z projected perpendicular to X, **Y** = **Z** × **X**,
 right-handed), and `ecef_to_gsm` / `eci_to_gsm` project positions onto
-that basis. `sim/sgp4_orbit.py` only propagates with SGP4 and
+that basis. `src/solarwind/application/sim/sgp4_orbit.py` only propagates with SGP4 and
 orchestrates these conversions (plus MLT/regime classification).
 - `propagate_time_series(tle, start, end=None, step=None, times=None,
   r_mp_re=None, p_dyn_npa=None, bz_nt=None)` returns `OrbitPoint`
@@ -179,18 +179,18 @@ orchestrates these conversions (plus MLT/regime classification).
   `p_dyn` / `bz` via `subsolar_magnetopause_re`. `run(...)` prints
   each classified point.
 
-`sim/orbit.py:run(pos_re=(6.6, 0.0, 0.0))` is the simpler live
+`src/solarwind/application/sim/live_point.py:run(pos_re=(6.6, 0.0, 0.0))` is the simpler live
 entry point: fetch SWPC wind/mag, compute `P_dyn` and `R_mp`, and
 classify a fixed position (the GEO point by default).
 
-`coords/gsm.py` provides `magnitude`, `classify_orbit_point`, and
+`src/solarwind/domain/coords/gsm.py` provides `magnitude`, `classify_orbit_point`, and
 the full ECI→ECEF→GSM conversion chain (`gmst_deg`, `eci_to_ecef`,
 `sun_position_eci`, `gsm_basis`, `ecef_to_gsm`, `eci_to_gsm`);
-`sim/sgp4_orbit.py` imports these and only propagates/orchestrates.
+`src/solarwind/application/sim/sgp4_orbit.py` imports these and only propagates/orchestrates.
 
-## Web interface (`viz/web.py`, port 8003)
+## Web interface (`src/solarwind/interfaces/web/app.py`, port 8003)
 
-FastAPI + uvicorn serving the Plotly 3D scene from `viz/plot3d.py`:
+FastAPI + uvicorn serving the Plotly 3D scene from `src/solarwind/infrastructure/viz/plot3d.py` (built on typed `application.scene_builder.build_scene`, serialized via `interfaces/web/schemas.py`):
 Earth sphere, magnetopause and bow-shock surfaces, RK2-traced
 field lines through IGRF + external field, and an SGP4 orbit track
 annotated with MLT (noon = sunward +X, `mlt = (12 − atan2(y, x)/(2π)·24) mod 24`)
@@ -263,8 +263,8 @@ matplotlib, numpy, sgp4, pyarrow, plotly, fastapi, uvicorn
 
 ```python
 # Live SWPC drivers -> pressure / magnetopause
-from ingest.swpc import fetch_wind, fetch_mag
-from models.fields import dynamic_pressure_npa, subsolar_magnetopause_re
+from solarwind.infrastructure.ingest.swpc import fetch_wind, fetch_mag
+from solarwind.domain.models.fields import dynamic_pressure_npa, subsolar_magnetopause_re
 
 wind, mag = fetch_wind(), fetch_mag()
 p_dyn = dynamic_pressure_npa(float(wind["proton_density"]), float(wind["proton_speed"]))
@@ -272,18 +272,18 @@ r_mp  = subsolar_magnetopause_re(p_dyn, float(mag["bz_gsm"]))
 print(f"P_dyn={p_dyn:.2f} nPa, R_mp≈{r_mp:.2f} R_E")
 
 # Total field at a GSM point (IGRF + empirical external field)
-from models.external_field import total_field
+from solarwind.domain.models.external import total_field
 print(total_field(6.6, 0.0, 0.0, imf=(0.0, 0.0, -5.0), p_dyn=p_dyn, dst_nt=-20.0))
 
 # Historical OMNI -> SQLite cache -> Parquet
-from ingest.omni import fetch_omni, OmniCache
+from solarwind.infrastructure.ingest.omni import fetch_omni, OmniCache
 cache = OmniCache("omni.sqlite")
 cache.store(fetch_omni(2024, resolution="hourly"))
 cache.export_parquet("omni_2024.parquet")
 
 # SGP4 propagation and regime classification
 from datetime import datetime, timedelta, timezone
-from sim.sgp4_orbit import propagate_time_series
+from solarwind.application.sim.sgp4_orbit import propagate_time_series
 points = propagate_time_series(TLE, start=datetime.now(timezone.utc),
                                end=datetime.now(timezone.utc) + timedelta(hours=1),
                                step=timedelta(minutes=10), p_dyn_npa=p_dyn,
@@ -292,37 +292,38 @@ for p in points:
     print(p.time, p.gsm_re, p.regime)
 
 # 3D scene / figure without the web server
-from viz.plot3d import build_scene, build_figure
-scene = build_scene()          # JSON-ready dict
+from solarwind.application.scene_builder import build_scene
+from solarwind.infrastructure.viz.plot3d import build_figure
+scene = build_scene()          # typed Scene; serialize via interfaces.web.schemas.serialize_scene
 fig   = build_figure()        # Plotly figure
 ```
 
 CLI entry points:
 
 ```bash
-python sim/orbit.py        # live SWPC weather at (6.6, 0, 0) R_E
-python sim/sgp4_orbit.py  # Vanguard-1 test TLE, 1 h at 10-minute steps
-python viz/plot3d.py      # prints first bytes of the figure JSON
-python viz/plot2d.py     # 2D X-Z magnetopause slice -> slice.png
-PORT=8003 python viz/web.py
+python -m solarwind.interfaces.cli.main weather   # live SWPC weather at (6.6, 0, 0) R_E
+python -m solarwind.interfaces.cli.main orbit ...  # Vanguard-1 test TLE
+python -m solarwind.infrastructure.viz.plot3d   # prints first bytes of the figure JSON
+python -m solarwind.infrastructure.viz.plot2d   # 2D magnetopause slice -> slice.png
+python -m solarwind.interfaces.web.app          # port 8003
 ```
 
 ## Tests
 
 ```bash
-python -m pytest -q        # 79 passed
+python -m pytest -q        # 108 passed
 ```
 
 Coverage:
 
-- `tests/test_fields.py` — IGRF signs/structure, secular variation,
+- `tests/unit/test_fields.py` — IGRF signs/structure, secular variation,
   tilt, dynamic pressure, magnetopause scaling.
-- `tests/test_external_field.py` — ring current, tail sheet,
+- `tests/unit/test_external_field.py` — ring current, tail sheet,
   magnetopause currents, `total_field`, boundary shapes and
   `is_inside_*`, input validation.
-- `tests/test_omni.py` — URL templates, OMNI2/HRO parsing, fill→NaN,
+- `tests/unit/test_omni.py` — URL templates, OMNI2/HRO parsing, fill→NaN,
   validation errors, `synchronize`, cache behaviour.
-- `tests/test_sgp4_orbit.py` — TLE parsing/checksums, GMST,
+- `tests/unit/test_sgp4_orbit.py` — TLE parsing/checksums, GMST,
   ECI→ECEF/GSM, propagation and regime classification.
 
 ## Limitations
@@ -338,14 +339,14 @@ Coverage:
   decay as `(1/r)^(n+1)`, so signs and dominant structure are
   preserved, but this model is not suitable for sub-percent
   surface-field accuracy.
-- **Live data.** `ingest/swpc.py` fetches the newest valid record
+- **Live data.** `src/solarwind/infrastructure/ingest/swpc.py` fetches the newest valid record
   only (no SWPC caching/history); if SWPC is unreachable the web
   scene silently falls back to nominal drivers, marked `live=False`.
-- **Coordinates.** `coords/gsm.py` implements the full
+- **Coordinates.** `src/solarwind/domain/coords/gsm.py` implements the full
   ECI→ECEF→GSM chain (GMST, low-precision solar ephemeris,
   geographic-axis dipole approximation for the GSM basis); the
   ephemeris/basis approximations limit GSM accuracy, but
-  `sim/sgp4_orbit.py` only propagates/orchestrates.
+  `src/solarwind/application/sim/sgp4_orbit.py` only propagates/orchestrates.
 - **Orbit accuracy.** SGP4/TLE propagation degrades as TLEs age;
   no TLE fetching or decay handling is built in. The default
   built-in TLE is the `sgp4` Vanguard-1 test element.
