@@ -37,6 +37,7 @@ OMNI files (they are already synchronised), but it is provided for
 combining, e.g., a plasma-only and an IMF-only source.
 """
 import bisect
+import json
 import math
 import sqlite3
 import time
@@ -318,7 +319,16 @@ def synchronize(wind, mag, tolerance_s: float = 0.0):
 
 
 class OmniCache:
-    """SQLite cache + Parquet export for validated ``OmniRecord``s."""
+    """SQLite cache + Parquet export for validated ``OmniRecord``s.
+
+    Core numeric fields live in ``_COLS``; every other parsed field
+    (``bartels``, ``id_imf``/``id_plasma``, ``ae_nt``, ``kp``-adjacent
+    indices, proton fluxes, ...) lives in ``OmniRecord.extra`` and is
+    preserved losslessly as a JSON string in the ``extra_json``
+    column (SQLite) / Parquet column.  NaN (missing) values round-trip
+    via the JSON ``NaN`` token.  Nothing in ``extra`` is silently
+    dropped on a store/query or Parquet round-trip.
+    """
 
     _COLS = ("timestamp", "resolution", "speed_km_s", "density_cm3",
              "temperature_k", "pressure_npa", "bx_gsm", "by_gsm",
@@ -328,13 +338,38 @@ class OmniCache:
         self.db_path = str(db_path)
         conn = sqlite3.connect(self.db_path)
         try:
-            conn.execute(
-                "CREATE TABLE IF NOT EXISTS omni ("
-                "timestamp TEXT PRIMARY KEY, resolution TEXT, "
-                + ", ".join(f"{c} REAL" for c in self._COLS[2:]) + ")")
+            row = conn.execute(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name='omni'"
+            ).fetchone()
+            if row is None:
+                self._create_table(conn)
+            elif "PRIMARY KEY(timestamp, resolution)" not in row[0].replace(" ", ""):
+                # Pre-existing DBs created with timestamp alone as PK:
+                # rebuild so hourly and 1-min records at the same
+                # timestamp no longer overwrite each other.
+                self._migrate_to_composite_pk(conn)
+            if "extra_json" not in {r[1] for r in conn.execute("PRAGMA table_info(omni)")}:
+                conn.execute("ALTER TABLE omni ADD COLUMN extra_json TEXT")
             conn.commit()
         finally:
             conn.close()
+
+    def _create_table(self, conn):
+        conn.execute(
+            "CREATE TABLE omni ("
+            "timestamp TEXT, resolution TEXT, "
+            + ", ".join(f"{c} REAL" for c in self._COLS[2:])
+            + ", extra_json TEXT, PRIMARY KEY(timestamp, resolution))")
+
+    def _migrate_to_composite_pk(self, conn):
+        cols = ", ".join(self._COLS)
+        conn.execute("CREATE TABLE omni_new ("
+                     "timestamp TEXT, resolution TEXT, "
+                     + ", ".join(f"{c} REAL" for c in self._COLS[2:])
+                     + ", extra_json TEXT, PRIMARY KEY(timestamp, resolution))")
+        conn.execute(f"INSERT INTO omni_new ({cols}) SELECT {cols} FROM omni")
+        conn.execute("DROP TABLE omni")
+        conn.execute("ALTER TABLE omni_new RENAME TO omni")
 
     def _conn(self):
         conn = sqlite3.connect(self.db_path)
@@ -342,14 +377,19 @@ class OmniCache:
         return conn
 
     def store(self, records) -> int:
-        """Insert/replace records; returns count.  Idempotent."""
+        """Insert/replace records; returns count.  Idempotent.
+
+        ``extra`` is serialised to JSON (``extra_json``), so non-``_COLS``
+        fields survive the round-trip instead of being dropped.
+        """
         rows = [(_iso(r.timestamp), r.resolution)
                 + tuple(getattr(r, c) for c in self._COLS[2:])
+                + (json.dumps(r.extra or {}, sort_keys=True),)
                 for r in records]
         with self._conn() as conn:
             conn.executemany(
                 "INSERT OR REPLACE INTO omni VALUES (" +
-                ", ".join("?" for _ in self._COLS) + ")", rows)
+                ", ".join("?" for _ in (*self._COLS, "extra_json")) + ")", rows)
         return len(rows)
 
     def query(self, start=None, end=None, resolution=None) -> list[OmniRecord]:
@@ -360,18 +400,26 @@ class OmniCache:
             where.append("timestamp <= ?"); params.append(_iso(end))
         if resolution is not None:
             where.append("resolution = ?"); params.append(resolution)
-        q = "SELECT * FROM omni" + (
-            " WHERE " + " AND ".join(where) if where else "") + " ORDER BY timestamp"
+        # Explicit column list (not SELECT *): positional access would
+        # silently break if the schema gains a column.  Access rows by
+        # name via sqlite3.Row, so column order does not matter.
+        q = ("SELECT " + ", ".join((*self._COLS, "extra_json")) + " FROM omni" + (
+            " WHERE " + " AND ".join(where) if where else "") +
+            " ORDER BY timestamp")
         with self._conn() as conn:
             rows = conn.execute(q, params).fetchall()
         def _num(v): return math.nan if v is None else float(v)
         return [OmniRecord(
-            timestamp=datetime.fromisoformat(r[0]), resolution=r[1],
-            speed_km_s=_num(r[2]), density_cm3=_num(r[3]),
-            temperature_k=_num(r[4]), pressure_npa=_num(r[5]),
-            bx_gsm=_num(r[6]), by_gsm=_num(r[7]), bz_gsm=_num(r[8]),
-            b_mag=_num(r[9]), dst_nt=_num(r[10]), kp=_num(r[11]),
-            extra={}) for r in rows]
+            timestamp=datetime.fromisoformat(r["timestamp"]),
+            resolution=r["resolution"],
+            speed_km_s=_num(r["speed_km_s"]),
+            density_cm3=_num(r["density_cm3"]),
+            temperature_k=_num(r["temperature_k"]),
+            pressure_npa=_num(r["pressure_npa"]),
+            bx_gsm=_num(r["bx_gsm"]), by_gsm=_num(r["by_gsm"]),
+            bz_gsm=_num(r["bz_gsm"]), b_mag=_num(r["b_mag"]),
+            dst_nt=_num(r["dst_nt"]), kp=_num(r["kp"]),
+            extra=json.loads(r["extra_json"]) if r["extra_json"] else {}) for r in rows]
 
     def __len__(self):
         with self._conn() as conn:
@@ -387,6 +435,8 @@ class OmniCache:
         records = self.query(start, end, resolution)
         cols = {c: [getattr(r, c) for r in records] for c in self._COLS}
         cols["timestamp"] = [r.timestamp for r in records]
+        cols["extra_json"] = [json.dumps(r.extra or {}, sort_keys=True)
+                              for r in records]
         table = pa.table(cols)
         pq_write.write_table(table, str(path))
         return path
@@ -403,7 +453,8 @@ class OmniCache:
                        pressure_npa=row["pressure_npa"], bx_gsm=row["bx_gsm"],
                        by_gsm=row["by_gsm"], bz_gsm=row["bz_gsm"],
                        b_mag=row["b_mag"], dst_nt=row["dst_nt"],
-                       kp=row["kp"], extra={})
+                       kp=row["kp"],
+                       extra=json.loads(row["extra_json"]) if row.get("extra_json") else {})
             for row in table.to_pylist()]
         cache = cls(db_path)
         cache.store(records)

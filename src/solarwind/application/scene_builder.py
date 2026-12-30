@@ -120,9 +120,28 @@ def field_lines(drivers, n_lines=8, **kw):
 def field_line_meta(drivers, n_lines=8, **kw):
     return _field_lines_and_meta(drivers, n_lines=n_lines, **kw)[1]
 
-def orbit_track(tle=DEFAULT_TLE, now=None, window_min=30, step_min=2, r_mp=None, drivers=None):
+def orbit_track(tle=DEFAULT_TLE, now=None, window_min=30, step_min=2, r_mp=None,
+               drivers: Drivers | dict | None = None):
+    """Orbit track; regime classification uses the typed ``Drivers``.
+
+    ``drivers`` may be a ``Drivers``, a dict (``Drivers.from_dict``),
+    or ``None`` (nominal defaults).  When ``r_mp`` is not given, the
+    magnetopause standoff is derived from the drivers
+    (``dynamic_pressure_npa(n_cm3, v_kms)`` + ``subsolar_magnetopause_re``),
+    so changing the drivers changes the regimes, instead of the
+    parameter being silently ignored.
+    """
     from solarwind.application.sim.sgp4_orbit import propagate_time_series
+    if drivers is None:
+        drivers = Drivers()
+    elif isinstance(drivers, dict):
+        drivers = Drivers.from_dict(drivers)
+    elif not isinstance(drivers, Drivers):
+        drivers = Drivers.from_dict(drivers.as_dict())
     now = now or datetime.now(timezone.utc)
+    if r_mp is None:
+        p_dyn = dynamic_pressure_npa(drivers.n_cm3, drivers.v_kms)
+        r_mp = subsolar_magnetopause_re(p_dyn, drivers.bz)
     pts = propagate_time_series(tle, start=now-timedelta(minutes=window_min),
                               end=now+timedelta(minutes=window_min),
                               step=timedelta(minutes=step_min), r_mp_re=r_mp)
@@ -200,6 +219,6 @@ def build_scene(drivers=None, tle=DEFAULT_TLE, **kw):
         tle_preset=kw.get("tle_preset", "vanguard"),
         orbit=tuple(orbit_track(tle=tle, now=now, window_min=window_min,
                              step_min=kw.get("step_min", step_for_window(window_min)),
-                             r_mp=r_mp, drivers=drivers.as_dict())),
+                             r_mp=r_mp, drivers=drivers)),
     )
 
