@@ -1,11 +1,10 @@
-import os, sys, math
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import math
 
 import urllib.error
 import pytest
 from datetime import datetime, timezone
 
-from ingest.omni import (
+from solarwind.infrastructure.ingest.omni import (
     OmniRecord, OmniFetchError, OmniValidationError, OmniCache,
     omni2_url, hro_url, parse_omni2_line, parse_hro_line, parse_omni_text,
     fetch_bytes, fetch_omni, fetch_range, synchronize,

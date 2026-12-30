@@ -1,12 +1,12 @@
-import os, sys, math, datetime
+import math
+import datetime
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
-from coords.gsm import (RE_KM, classify_orbit_point, gmst_deg, eci_to_ecef,
+from solarwind.domain.coords.gsm import (RE_KM, classify_orbit_point, gmst_deg, eci_to_ecef,
                         sun_position_eci, gsm_basis, ecef_to_gsm, eci_to_gsm)
-from models.fields import subsolar_magnetopause_re
-from sim.sgp4_orbit import parse_tle, propagate_point, propagate_time_series, run
+from solarwind.domain.models.fields import subsolar_magnetopause_re
+from solarwind.application.sim.sgp4_orbit import parse_tle, propagate_point, propagate_time_series, run
 
 LINE1 = "1 00005U 58002B   00179.78495062  .00000023  00000-0  28098-4 0  4753"
 LINE2 = "2 00005  34.2682 348.7242 1859667 331.7664  19.3264 10.82419157413667"
@@ -176,10 +176,17 @@ def test_run_returns_and_prints(capsys):
     assert "->" in capsys.readouterr().out
 
 def test_coordinate_helpers_live_in_coords_gsm_not_sgp4_orbit():
-    # Helpers are defined in coords.gsm (imported, not defined, in sim).
-    import coords.gsm as gsm_mod, inspect
-    for name in ("gmst_deg", "eci_to_ecef", "sun_position_eci", "gsm_basis",
-                 "ecef_to_gsm", "eci_to_gsm"):
+    # Helpers live in domain/coords/gsm (imported, not defined, in sim);
+    # gmst_deg / sun_position_eci were extracted to domain/coords/time_frames.
+    import solarwind.domain.coords.gsm as gsm_mod
+    import solarwind.domain.coords.time_frames as tf_mod
+    import inspect
+    for name in ("eci_to_ecef", "gsm_basis", "ecef_to_gsm", "eci_to_gsm"):
         fn = getattr(gsm_mod, name)
-        assert fn.__module__ == "coords.gsm"
-        assert inspect.getsourcefile(fn).endswith("coords/gsm.py")
+        assert fn.__module__ == "solarwind.domain.coords.gsm"
+        assert inspect.getsourcefile(fn).endswith("domain/coords/gsm.py")
+    for name in ("gmst_deg", "sun_position_eci"):
+        fn = getattr(tf_mod, name)
+        assert fn.__module__ == "solarwind.domain.coords.time_frames"
+        assert inspect.getsourcefile(fn).endswith("domain/coords/time_frames.py")
+        assert getattr(gsm_mod, name) is fn  # re-exported from gsm

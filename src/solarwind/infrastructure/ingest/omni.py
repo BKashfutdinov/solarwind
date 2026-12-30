@@ -42,8 +42,7 @@ import sqlite3
 import time
 import urllib.error
 import urllib.request
-from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 
 __all__ = [
     "OmniRecord", "OmniFetchError", "OmniValidationError",
@@ -52,6 +51,8 @@ __all__ = [
     "parse_omni_text", "fetch_bytes", "fetch_omni", "fetch_range",
     "synchronize", "OmniCache",
 ]
+
+from solarwind.domain.types import OmniRecord, OmniValidationError
 
 OMNI2_URL_TEMPLATE = "https://spdf.gsfc.nasa.gov/pub/data/omni/low_res_omni/omni2_{year}.dat"
 HRO_URL_TEMPLATE = "https://spdf.gsfc.nasa.gov/pub/data/omni/high_res_omni/monthly_1min/omni_min{year}{month:02d}.asc"
@@ -107,84 +108,8 @@ _HRO_FILL = {
 _NEGATIVE_FILL_FIELDS = frozenset(
     {"bx_gsm", "by_gsm", "bz_gsm", "dst_nt", "electric_field_mv_m"})
 
-# Plausible physical ranges (inclusive).  NaN (missing) passes validation.
-_RANGES = {
-    "speed_km_s": (0.0, 2000.0), "density_cm3": (0.0, 1000.0),
-    "temperature_k": (0.0, 5e6), "pressure_npa": (0.0, 100.0),
-    "bx_gsm": (-200.0, 200.0), "by_gsm": (-200.0, 200.0),
-    "bz_gsm": (-200.0, 200.0), "b_mag": (0.0, 200.0),
-    "dst_nt": (-450.0, 200.0), "kp": (0.0, 99.0),
-    "alpha_ratio": (0.0, 1.0), "plasma_beta": (0.0, 200.0),
-    "alfven_mach": (0.0, 100.0), "electric_field_mv_m": (-100.0, 100.0),
-}
-
-
 class OmniFetchError(RuntimeError):
     """Fetch failed after all retries."""
-
-
-class OmniValidationError(ValueError):
-    """A parsed record is malformed or physically implausible."""
-
-
-@dataclass(frozen=True)
-class OmniRecord:
-    """One synchronised wind+mag record (IMF in GSM, wind in GSE speed)."""
-    timestamp: datetime
-    resolution: str  # "hourly" or "1min"
-    speed_km_s: float = math.nan
-    density_cm3: float = math.nan
-    temperature_k: float = math.nan
-    pressure_npa: float = math.nan
-    bx_gsm: float = math.nan
-    by_gsm: float = math.nan
-    bz_gsm: float = math.nan
-    b_mag: float = math.nan
-    dst_nt: float = math.nan
-    kp: float = math.nan
-    extra: dict = field(default_factory=dict)
-
-    def __post_init__(self):
-        # Single source of truth for range validation: every numeric
-        # field, whether a dataclass attribute or an ``extra`` entry,
-        # is checked here exactly once (fill conversion happens
-        # earlier, in _build_record, before construction).
-        if self.timestamp.tzinfo is None:
-            raise OmniValidationError("timestamp must be timezone-aware (UTC)")
-        if self.resolution not in ("hourly", "1min"):
-            raise OmniValidationError(f"unknown resolution {self.resolution!r}")
-        if self.extra is None:
-            raise OmniValidationError("extra must be a dict, not None")
-        _validate_ranges(
-            {name: getattr(self, name) for name in (
-                "speed_km_s", "density_cm3", "temperature_k",
-                "pressure_npa", "bx_gsm", "by_gsm", "bz_gsm",
-                "b_mag", "dst_nt", "kp")},
-            extra=self.extra)
-
-
-def _validate_ranges(values, extra=None):
-    """Validate every numeric value against _RANGES (NaN passes).
-
-    The only range-validation entry point; called from
-    OmniRecord.__post_init__ on the final (fill-converted) values,
-    including ``extra`` entries. _build_record does not validate
-    ranges itself.
-    """
-    for name, val in values.items():
-        if isinstance(val, (int, float)) and not isinstance(val, bool) \
-                and math.isfinite(val) and name in _RANGES:
-            lo, hi = _RANGES[name]
-            if not (lo <= val <= hi):
-                raise OmniValidationError(f"{name}={val!r} outside [{lo}, {hi}]")
-    if extra:
-        for name, val in extra.items():
-            if isinstance(val, (int, float)) and not isinstance(val, bool) \
-                    and math.isfinite(val) and name in _RANGES:
-                lo, hi = _RANGES[name]
-                if not (lo <= val <= hi):
-                    raise OmniValidationError(
-                        f"extra[{name!r}]={val!r} outside [{lo}, {hi}]")
 
 
 def _parse_float(tok, name):
@@ -437,7 +362,7 @@ class OmniCache:
             where.append("timestamp <= ?"); params.append(_iso(end))
         if resolution is not None:
             where.append("resolution = ?"); params.append(resolution)
-        q = f"SELECT * FROM omni" + (
+        q = "SELECT * FROM omni" + (
             " WHERE " + " AND ".join(where) if where else "") + " ORDER BY timestamp"
         with self._conn() as conn:
             rows = conn.execute(q, params).fetchall()

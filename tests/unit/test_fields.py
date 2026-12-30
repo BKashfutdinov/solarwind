@@ -1,12 +1,8 @@
-import os
-import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import math
 import pytest
 
-from models.fields import (
+from solarwind.domain.models.fields import (
     dipole_field, igrf_field, igrf_coefficients, dipole_tilt_deg,
     subsolar_magnetopause_re, dynamic_pressure_npa,
 )

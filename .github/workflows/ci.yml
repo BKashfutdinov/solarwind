@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - run: pip install -r requirements.txt
+      - run: pip install -e .
       - run: python -m pytest tests/ -q
-      - run: ruff check coords ingest models sim viz tests
-      - run: flake8 --max-line-length=100 coords ingest models sim viz tests
+      - run: ruff check src tests
+      - run: flake8 --max-line-length=100 src tests
