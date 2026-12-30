@@ -79,7 +79,7 @@ ORBIT_PRESETS = {
                  "ephemeris_label": "Schematic transfer, perigee 1.066 R_E to L1 ~235 R_E (no SGP4/SPICE)",
                  "windows_min": (1440, 4320, 7200), "default_step_min": 120,
                  "scene_range_re": 260.0, "x_range_re": (-260, 40), "yz_range_re": (-40, 40)},
-    "l1_halo": {"id": "l1_halo", "kind": "l1_halo", "label": "L1 Halo (Sun-Earth)",
+    "l1_halo": {"id": "l1_halo", "kind": "halo", "label": "L1 Halo (Sun-Earth)",
                  "ephemeris_label": "Schematic halo orbit about L1 ~235 R_E (no SGP4/SPICE)",
                  "windows_min": (1440, 4320, 7200), "default_step_min": 120,
                  "scene_range_re": 260.0, "x_range_re": (-260, 40), "yz_range_re": (-40, 40)},
@@ -311,7 +311,7 @@ def yz_regime(y, z, p_dyn, bz_nt):
     return "solar_wind"
 
 LONG_KINDS = ("lunar_transfer", "libration_transfer", "halo", "l1_transfer", "l1_halo", "l2_halo", "eml1_halo")
-def _long_orbit_track(kind, now, window_hours, step_hours, drivers, r_mp):
+def _long_orbit_track(kind, now, window_hours, step_hours, drivers, r_mp, preset_name=None):
     from solarwind.application.sim.libration import generate_libration_transfer, generate_halo_orbit, libration_point_gsm
     from solarwind.application.sim.l1_halo import propagate_halo, propagate_libration_transfer, L1_RE
     start = now - timedelta(hours=window_hours)
@@ -326,8 +326,12 @@ def _long_orbit_track(kind, now, window_hours, step_hours, drivers, r_mp):
             marker = (L1_RE, 0.0, 0.0)
     elif kind in ("halo", "l1_halo", "l2_halo", "eml1_halo"):
         if kind == "halo":
-            pts = propagate_halo(start, end=now+timedelta(hours=window_hours), step=timedelta(hours=step_hours), r_mp_re=r_mp)
-            marker = (L1_RE, 0.0, 0.0)
+            if preset_name == "l1_halo":
+                pts = generate_halo_orbit(start, end=now+timedelta(hours=window_hours), step=timedelta(hours=step_hours), system="sun_earth", point="L1", r_mp_re=r_mp)
+                marker = libration_point_gsm(system="sun_earth", point="L1")
+            else:
+                pts = propagate_halo(start, end=now+timedelta(hours=window_hours), step=timedelta(hours=step_hours), r_mp_re=r_mp)
+                marker = (L1_RE, 0.0, 0.0)
         elif kind == "l1_halo":
             pts = generate_halo_orbit(start, end=now+timedelta(hours=window_hours), step=timedelta(hours=step_hours), system="sun_earth", point="L1", r_mp_re=r_mp)
             marker = libration_point_gsm(system="sun_earth", point="L1")
@@ -404,7 +408,7 @@ def build_scene(drivers=None, tle=DEFAULT_TLE, drivers_provider=None, **kw):
     moon_marker = None; libration_marker = None; orbit = None
     if orbit_kind in LONG_KINDS:
         orbit, _marker = _long_orbit_track(orbit_kind, now, window_hours,
-            step_min // 60 if step_min else step_for_lunar_window(window_hours), drivers, r_mp)
+            step_min // 60 if step_min else step_for_lunar_window(window_hours), drivers, r_mp, preset_name=orbit_name)
         if orbit_kind == "lunar_transfer":
             moon_marker = _marker
         else:
