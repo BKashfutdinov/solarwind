@@ -93,11 +93,60 @@ def test_figure_scale_legend():
     fig = _build_figure_from_scene(scene)
     layout = fig.layout
     assert layout.scene.aspectmode == "data"
-    assert layout.scene.xaxis.range == (-35.0, 20.0)
-    assert layout.scene.yaxis.range == (-22.0, 22.0) and layout.scene.zaxis.range == (-22.0, 22.0)
+    assert layout.scene.xaxis.range == (-25.0, 16.0)
+    assert layout.scene.yaxis.range == (-16.0, 16.0) and layout.scene.zaxis.range == (-16.0, 16.0)
+    assert all(layout.scene[a].showbackground is False for a in ("xaxis", "yaxis", "zaxis"))
+    names = [d.name for d in fig.data]
+    assert "sun_arrow" in names
     assert layout.paper_bgcolor == layout.plot_bgcolor
     assert layout.showlegend is True and layout.legend.orientation == "h"
-    names = [d.name for d in fig.data]
     assert not any(n.startswith("field_line_") or n.startswith("orbit_segment_") for n in names)
     assert "Open field lines" in names and "Closed field lines" in names and "orbit" in names
     assert {d.name for d in fig.data if d.showlegend} == {"magnetopause", "bow_shock", "Open field lines", "Closed field lines", "orbit"}
+
+def test_slice_zones_and_axis_labels(client, monkeypatch):
+    monkeypatch.setattr(web, "build_scene", lambda *a, **k: {
+        "timestamp_utc": "2026-01-01T00:00:00+00:00", "live": True, "r_mp_re": 10.0,
+        "p_dyn_npa": 1.63, "bz_gsm_nt": 1.1, "dst_nt": 0.0, "tle_preset": "vanguard",
+        "window_min": 30, "drivers": {}, "field_lines": [], "field_line_meta": [],
+        "orbit": [{"time": "2026-01-01T00:00:00+00:00", "gsm_re": [1, 0, 0], "mlt": 12.0, "regime": "magnetosphere", "velocity_gsm_kms": [1, 0, 0]}],
+        "slice_xz": {"magnetopause": {"x": [10, -10], "z": [0, 0]}, "bow_shock": {"x": [13, -13], "z": [0, 0]}, "earth": {"x": [1], "z": [0]}},
+        "slice_xy": {"magnetopause": {"x": [10], "y": [0]}, "bow_shock": {"x": [13], "y": [0]}, "earth": {"x": [1], "y": [0]}},
+        "slice_yz": {"magnetopause": {"y": [10], "z": [0]}, "bow_shock": {"y": [13], "z": [0]}, "earth": {"y": [1], "z": [0]}}})
+    r = client.get("/")
+    assert r.status_code == 200
+    assert 'id="slice-label"' not in r.text  # duplicate label removed
+    assert 'id="slice-note"' in r.text and "magnetosheath" in r.text and "schematic" in r.text.lower()
+    assert "rgba(79,195,247" in r.text and "rgba(47,214,126" in r.text  # light zone fills
+    assert r.text.count('>+X Sun</text>') >= 2 and ('>+Z North</text>' in r.text or '+Z North (X=0' in r.text)
+
+def test_header_telemetry_rounding_nowrap(client, monkeypatch):
+    monkeypatch.setattr(web, "build_scene", lambda *a, **k: {
+        "timestamp_utc": "2026-01-01T00:00:00+00:00", "live": True, "r_mp_re": 10.62,
+        "p_dyn_npa": 1.6284, "bz_gsm_nt": 1.12, "dst_nt": 0.0, "tle_preset": "vanguard",
+        "window_min": 30, "drivers": {}, "field_lines": [], "field_line_meta": [],
+        "orbit": [{"time": "2026-01-01T00:00:00+00:00", "gsm_re": [1, 0, 0], "mlt": 12.0, "regime": "magnetosphere", "velocity_gsm_kms": [1, 0, 0]}],
+        "slice_xz": {"magnetopause": {"x": [10], "z": [0]}, "bow_shock": {"x": [13], "z": [0]}, "earth": {"x": [1], "z": [0]}}})
+    r = client.get("/")
+    assert 'white-space:nowrap' in r.text
+    assert '<b id="m-pdyn">1.63</b>' in r.text and '<b id="m-rmp">10.6</b>' in r.text and '<b id="m-bz">+1.1</b>' in r.text
+    assert 'P_dyn exact: 1.6284' in r.text and 'R_mp exact: 10.62' in r.text and 'Bz exact: 1.12' in r.text
+
+def test_legend_single_row_under_header(client, monkeypatch):
+    monkeypatch.setattr(web, "build_scene", lambda *a, **k: {
+        "timestamp_utc": "2026-01-01T00:00:00+00:00", "live": True, "r_mp_re": 10.0,
+        "p_dyn_npa": 1.0, "bz_gsm_nt": 0.0, "dst_nt": 0.0, "tle_preset": "vanguard",
+        "window_min": 30, "drivers": {}, "field_lines": [], "field_line_meta": [],
+        "orbit": [{"time": "2026-01-01T00:00:00+00:00", "gsm_re": [1, 0, 0], "mlt": 12.0, "regime": "magnetosphere", "velocity_gsm_kms": [1, 0, 0]}],
+        "slice_xz": {"magnetopause": {"x": [10], "z": [0]}, "bow_shock": {"x": [13], "z": [0]}, "earth": {"x": [1], "z": [0]}}})
+    r = client.get("/")
+    assert r.text.index('</header>') < r.text.index('id="legend-row"') < r.text.index('<main>')
+    assert 'Magnetopause (orange)' in r.text and 'Bow shock / open field lines (green, dashed)' in r.text
+    from solarwind.infrastructure.viz.plot3d import _build_figure_from_scene
+    fig = _build_figure_from_scene({"timestamp_utc": "2026-01-01T00:00:00+00:00", "p_dyn_npa": 1.0, "r_mp_re": 10.0,
+        "earth": [[0.0], [0.0], [0.0]], "magnetopause": [[0.0], [0.0], [0.0]], "bow_shock": [[0.0], [0.0], [0.0]],
+        "field_lines": [[[1, 0, 0], [2, 0, 0]]], "field_line_meta": [{"open": True, "color": "#ff8c1a", "dash": "dash"}],
+        "orbit": [{"time": "2026-01-01T00:00:00+00:00", "gsm_re": [1, 0, 0], "mlt_h": 12.0, "regime": "magnetosphere", "velocity_gsm_kms": [1, 0, 0]}]})
+    assert fig.layout.showlegend is True and fig.layout.legend.orientation == "h"
+    assert "Orange=magnetopause" in (fig.layout.legend.title.text or "")
+    assert fig.layout.legend.y < 0.1  # legend at bottom, modebar (default top-right) does not overlap

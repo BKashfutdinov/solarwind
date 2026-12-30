@@ -72,6 +72,14 @@ def _cockpit_html(scene):
     scale2d = 170.0 / max(2.2 * r_mp, 15.0)
     def pts(d, axis):
         return list(zip(d.get("x", []), d.get(axis, [])))
+    def poly(d, axis, fill):
+        return f'<polygon points="{_svg_path(pts(d, axis), scale=scale2d)}" fill="{fill}" stroke="none"/>'
+    def belt_circles(axis):
+        out = []
+        for r in (1.5, 2.5, 3.5, 4.5):
+            cx, cy = 450.0, 180.0
+            out.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r*scale2d:.1f}" fill="none" stroke="#ffd166" stroke-width="1" stroke-dasharray="3 3"/>')
+        return "".join(out)
     orb = scene.get("orbit", [])
     now_idx = 0
     for i, p in enumerate(orb):
@@ -82,6 +90,11 @@ def _cockpit_html(scene):
     scene_json = json.dumps(scene)
     now_p = orb[now_idx] if orb else {}
     initial_time = _fmt_timestamp_utc(now_p.get("time", scene.get("timestamp_utc", "")))
+    def _disp(v, fmt):
+        try: return fmt % float(v)
+        except Exception: return str(v)
+    pdisp = _disp(scene.get("p_dyn_npa"), "%.2f"); rmdisp = _disp(scene.get("r_mp_re"), "%.1f")
+    bzdisp = _disp(scene.get("bz_gsm_nt"), "%+.1f"); dtdisp = _disp(scene.get("dst_nt", 0), "%.1f")
     return f"""<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>Telemetry Cockpit</title>
 <style>
@@ -89,30 +102,32 @@ html,body{{height:100vh;margin:0;overflow:hidden}}
 body{{background:#05070d;color:#d8e6f5;font-family:monospace}}
 header{{display:flex;gap:12px;align-items:center;padding:5px 12px;border-bottom:1px solid #223;background:#0a1220;font-size:13px}}
 .badge{{padding:3px 8px;border-radius:4px;font-weight:bold}} .live{{background:#1d7a3a}} .fallback{{background:#8a5a00}}
-.metric b{{color:#8fd7ff}}
+.metric{{white-space:nowrap}} .metric b{{color:#8fd7ff}}
 button{{background:#16263a;color:#d8e6f5;border:1px solid #335;padding:4px 8px;cursor:pointer;font-size:12px}}
-main{{display:flex;gap:10px;padding:8px 10px;height:52vh}}
+#legend-row{{display:flex;gap:16px;align-items:center;padding:4px 12px;border-bottom:1px solid #223;background:#0a1220;font-size:12px;white-space:nowrap;overflow:hidden}}
+main{{display:flex;gap:10px;padding:8px 10px;height:64vh}}
 #panel{{display:flex;flex-direction:column;gap:4px}}
-#scene-wrap{{flex:0 0 73%;min-height:0}}
-#panel{{flex:0 0 27%;border:1px solid #223;background:#0a1220;padding:8px;overflow:auto}}
+#scene-wrap{{flex:0 0 58%;min-height:0}}
+#panel{{flex:0 0 42%;border:1px solid #223;background:#0a1220;padding:8px;overflow:auto}}
 #panel h3{{margin:5px 0}} label{{display:block;margin:3px 0;font-size:13px}}
 #slice-wrap{{border-top:1px solid #223;padding:4px 0}}
 #slice-wrap .slice-head{{display:flex;gap:8px;align-items:center;font-size:13px;margin:4px 0}}
-#slice2d{{width:100%;height:22vh;background:#05070d;border:1px solid #223}}
+#slice2d{{width:100%;height:34vh;background:#05070d;border:1px solid #223}}
 #timeline{{display:flex;gap:10px;align-items:center;padding:6px 12px;border-top:1px solid #223;font-size:13px}}
 #timeline input[type=range]{{flex:1}}
 footer{{padding:4px 12px;color:#9ab;font-size:12px}}
 </style></head><body>
 <header>
 <span class="badge {badge_cls}" id="badge">{badge}</span>
-<span class="metric">P_dyn <b id="m-pdyn">{scene.get('p_dyn_npa')}</b> nPa</span>
-<span class="metric">R_mp <b id="m-rmp">{scene.get('r_mp_re')}</b> R_E</span>
-<span class="metric">Bz <b id="m-bz">{scene.get('bz_gsm_nt')}</b> nT</span>
-<span class="metric">Dst <b id="m-dst">{scene.get('dst_nt', 0)}</b> nT</span>
+<span class="metric" title="P_dyn exact: {scene.get('p_dyn_npa')} nPa">P_dyn <b id="m-pdyn">{pdisp}</b> nPa</span>
+<span class="metric" title="R_mp exact: {scene.get('r_mp_re')} R_E">R_mp <b id="m-rmp">{rmdisp}</b> R_E</span>
+<span class="metric" title="Bz exact: {scene.get('bz_gsm_nt')} nT">Bz <b id="m-bz">{bzdisp}</b> nT</span>
+<span class="metric" title="Dst exact: {scene.get('dst_nt', 0)} nT">Dst <b id="m-dst">{dtdisp}</b> nT</span>
 <span id="m-time">{_fmt_timestamp_utc(scene.get("timestamp_utc", ""))}</span>
 <span id="caption" title="Drivers measured at L1 (NOAA SWPC RTSW); boundaries and regimes computed in GSM relative to Earth centre using current R_mp.">L1 measurement point -&gt; GSM calculation</span>
 <button id="btn-tle">TLE</button><button id="btn-window">Window</button><button id="btn-refresh">Refresh</button>
 </header>
+<div id="legend-row" aria-label="Legend"><span><span style="color:#ff8c1a">■</span> Magnetopause (orange)</span><span><span style="color:#2fd67e">■</span> Bow shock / open field lines (green, dashed)</span><span><span style="color:#ffd166">■</span> Radiation belts (yellow, dashed)</span><span><span style="color:#4fc3f7">■</span> Magnetosheath / solar wind</span></div>
 <main>
 <div id="scene-wrap">{fig_html}</div>
 <aside id="panel">
@@ -130,29 +145,34 @@ footer{{padding:4px 12px;color:#9ab;font-size:12px}}
 <div class="slice-head"><span>Plane</span>
 <select id="plane-selector" aria-label="Plane selector">
 <option value="3d">3D</option><option value="xz" selected>X-Z</option><option value="xy">X-Y</option><option value="yz">Y-Z</option></select>
-<span id="slice-label" title="2D slice in GSM relative to Earth centre; boundaries use current R_mp">X-Z</span></div>
+</div>
 <svg id="slice2d" viewBox="0 0 900 360" preserveAspectRatio="none">
 <g id="slice-xz-g">
+{poly(sl_xz.get('bow_shock', {}), 'z', 'rgba(79,195,247,0.18)')}{poly(sl_xz.get('magnetopause', {}), 'z', 'rgba(47,214,126,0.18)')}<rect x="{450.0-20*scale2d:.1f}" y="{180.0-scale2d:.1f}" width="{12*scale2d:.1f}" height="{2*scale2d:.1f}" fill="rgba(255,90,90,0.25)"/>
+{belt_circles('z')}
 <polyline points="{_svg_path(pts(sl_xz.get('magnetopause', {}), 'z'), scale=scale2d)}" fill="none" stroke="#ff8c1a" stroke-width="2"/>
 <polyline points="{_svg_path(pts(sl_xz.get('bow_shock', {}), 'z'), scale=scale2d)}" fill="none" stroke="#2fd67e" stroke-width="1.5" stroke-dasharray="4 3"/>
 <circle cx="450" cy="180" r="{scale2d:.1f}" fill="rgba(30,100,180,0.5)" stroke="#8fd7ff"/>
-<text x="8" y="14" fill="#8fd7ff">+X Sun</text><text x="8" y="355" fill="#8fd7ff">+Z North</text>
+<text x="8" y="14" fill="#8fd7ff">+Z North</text><text x="892" y="14" text-anchor="end" fill="#8fd7ff">+X Sun</text>
 </g>
 <g id="slice-xy-g" style="display:none">
+{poly(sl_xy.get('bow_shock', {}), 'y', 'rgba(79,195,247,0.18)')}{poly(sl_xy.get('magnetopause', {}), 'y', 'rgba(47,214,126,0.18)')}<rect x="{450.0-20*scale2d:.1f}" y="{180.0-scale2d:.1f}" width="{12*scale2d:.1f}" height="{2*scale2d:.1f}" fill="rgba(255,90,90,0.25)"/>
+{belt_circles('y')}
 <polyline points="{_svg_path(pts(sl_xy.get('magnetopause', {}), 'y'), scale=scale2d)}" fill="none" stroke="#ff8c1a" stroke-width="2"/>
 <polyline points="{_svg_path(pts(sl_xy.get('bow_shock', {}), 'y'), scale=scale2d)}" fill="none" stroke="#2fd67e" stroke-width="1.5" stroke-dasharray="4 3"/>
 <circle cx="450" cy="180" r="{scale2d:.1f}" fill="rgba(30,100,180,0.5)" stroke="#8fd7ff"/>
-<text x="8" y="14" fill="#8fd7ff">+X Sun</text><text x="8" y="355" fill="#8fd7ff">+Y Dusk</text>
+<text x="8" y="355" fill="#8fd7ff">+Y Dusk</text><text x="892" y="14" text-anchor="end" fill="#8fd7ff">+X Sun</text>
 </g>
 <g id="slice-yz-g" style="display:none">
+{poly({'x': sl_yz.get('bow_shock', {}).get('y', []), 'z': sl_yz.get('bow_shock', {}).get('z', [])}, 'z', 'rgba(79,195,247,0.18)')}{poly({'x': sl_yz.get('magnetopause', {}).get('y', []), 'z': sl_yz.get('magnetopause', {}).get('z', [])}, 'z', 'rgba(47,214,126,0.18)')}{belt_circles('z')}
 <polyline points="{_svg_path(list(zip(sl_yz.get("magnetopause", {}).get("y", []), sl_yz.get("magnetopause", {}).get("z", []))), scale=scale2d)}" fill="none" stroke="#ff8c1a" stroke-width="2"/>
 <polyline points="{_svg_path(list(zip(sl_yz.get("bow_shock", {}).get("y", []), sl_yz.get("bow_shock", {}).get("z", []))), scale=scale2d)}" fill="none" stroke="#2fd67e" stroke-width="1.5" stroke-dasharray="4 3"/>
 <circle cx="450" cy="180" r="{scale2d:.1f}" fill="rgba(30,100,180,0.5)" stroke="#8fd7ff"/>
-<text x="8" y="14" fill="#8fd7ff">+Y Dusk</text><text x="8" y="355" fill="#8fd7ff">+Z North (X=0 terminator)</text>
+<text x="8" y="14" fill="#8fd7ff">+Z North (X=0 terminator)</text><text x="892" y="14" text-anchor="end" fill="#8fd7ff">+Y Dusk</text>
 </g>
 <line id="vel2d" x1="450" y1="180" x2="450" y2="180" stroke="#ff5a5a" stroke-width="2"/>
 <circle id="sat2d" cx="450" cy="180" r="5" fill="#ff5a5a"/>
-</svg>
+</svg><div id="slice-note">Zones (light fill, schematic): magnetosphere (green fill) inside orange magnetopause; magnetosheath between orange magnetopause and green dashed bow shock; tail/plasma-sheet band (red) at x &minus;20&ndash;&minus;8 R_E; radiation belts (yellow dashed rings, schematic radii 1.5&ndash;4.5 R_E). Axes: +X Sun, +Z North (X&minus;Y Dusk).</div>
 </div>
 <div id="scale-bar" style="margin:4px 0;font-size:12px;color:#8fd7ff" title="Scale bar: 10 R_E in GSM (Earth-centre origin)"><span style="display:inline-block;width:{10*scale2d:.0f}px;border-bottom:2px solid #8fd7ff;border-left:1px solid #8fd7ff;border-right:1px solid #8fd7ff"></span> 10 R_E
 </aside>
@@ -174,7 +194,7 @@ function setPlane(mode){{ sliceMode=mode; const sel=document.getElementById('pla
  document.getElementById('slice-xz-g').style.display=mode==='xz'?'':'none';
  document.getElementById('slice-xy-g').style.display=mode==='xy'?'':'none';
  document.getElementById('slice-yz-g').style.display=mode==='yz'?'':'none';
- document.getElementById('slice-label').textContent=mode==='3d'?'3D':mode==='xz'?'X-Z':mode==='xy'?'X-Y':'Y-Z'; update(idx);}}
+ update(idx);}}
 function fmtTime(iso){{try{{const d=new Date(iso); return String(d.getUTCHours()).padStart(2,'0')+':'+String(d.getUTCMinutes()).padStart(2,'0')+':'+String(d.getUTCSeconds()).padStart(2,'0')+' UTC';}}catch(e){{return iso;}}}}
 function gd(){{return document.querySelector('.plotly-graph-div');}}
 function findTrace(name){{const g=gd(); if(!g||!g.data) return -1; return g.data.findIndex(t=>t.name===name);}}
@@ -222,8 +242,9 @@ async function refetch(params){{const r=await fetch('/api/scene?'+params); const
  scene=d; orb=d.orbit||[]; idx=0;
  document.getElementById('scene-data').textContent=JSON.stringify(d);
  document.getElementById('badge').textContent=d.live?'LIVE':'FALLBACK';
- document.getElementById('m-pdyn').textContent=d.p_dyn_npa; document.getElementById('m-rmp').textContent=d.r_mp_re;
- document.getElementById('m-bz').textContent=d.bz_gsm_nt; document.getElementById('m-dst').textContent=d.dst_nt;
+ document.getElementById('m-pdyn').textContent=Number(d.p_dyn_npa).toFixed(2); document.getElementById('m-rmp').textContent=Number(d.r_mp_re).toFixed(1);
+ document.getElementById('m-bz').textContent=(Number(d.bz_gsm_nt)>=0?'+':'')+Number(d.bz_gsm_nt).toFixed(1); document.getElementById('m-dst').textContent=Number(d.dst_nt||0).toFixed(1);
+ document.querySelectorAll('.metric').forEach(el=>el.removeAttribute('title'));
  document.getElementById('m-time').textContent=fmtTime(d.timestamp_utc);
  const scrub=document.getElementById('scrub'); scrub.max=Math.max(orb.length-1,0); scrub.value=0;
  if(timer){{clearInterval(timer); timer=null;}}
