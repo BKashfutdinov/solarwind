@@ -1,4 +1,9 @@
-"""3D magnetosphere scene backend (Plotly data, no web server).
+"""Scene data backend (no web server, no Plotly).
+
+Extracted from ``viz.plot3d``: surfaces, field lines, orbit track +
+MLT and live SWPC drivers. ``infrastructure/viz/plot3d`` adds Plotly
+figures on top of ``build_scene``.
+
 
 Builds, in GSM (X sunward, Z north, R_E):
   * magnetopause + bow-shock surfaces (Shue/Fairfield,
@@ -15,18 +20,16 @@ MLT convention (documented, not an ephemeris): noon (MLT=12) is the
 sunward +X direction, midnight (MLT=0) is -X, and MLT decreases
 from 12 as ``atan2(y, x)`` increases.  ``mlt = (12 - atan2(y,x)/(2pi)*24) mod 24``.
 """
-import math, os, sys, threading
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import math
 
 from datetime import datetime, timedelta, timezone
 import numpy as np
 
-from models.fields import dynamic_pressure_npa, subsolar_magnetopause_re
-from models.external_field import (
+from solarwind.domain.models.fields import dynamic_pressure_npa, subsolar_magnetopause_re
+from solarwind.domain.models.external import (
     magnetopause_surface, bow_shock_surface, total_field, ExternalFieldParams,
 )
-from coords.gsm import classify_orbit_point
-from ingest.swpc import fetch_wind, fetch_mag, fetch_latest_valid, RTSW_WIND_URL, RTSW_MAG_URL
+from solarwind.infrastructure.ingest.swpc import fetch_latest_valid, RTSW_WIND_URL, RTSW_MAG_URL
 
 DEFAULT_DRIVERS = {"n_cm3": 5.0, "v_kms": 400.0, "bx": 0.0, "by": 0.0, "bz": 0.0}
 # Vanguard-1 test TLE (sgp4 test data, epoch 2000-06-27 18:50:19 UTC).
@@ -126,7 +129,7 @@ def field_line_meta(drivers, n_lines=8, **kw):
     return out
 
 def orbit_track(tle=DEFAULT_TLE, now=None, window_min=30, step_min=2, r_mp=None, drivers=None):
-    from sim.sgp4_orbit import propagate_time_series
+    from solarwind.application.sim.sgp4_orbit import propagate_time_series
     now = now or datetime.now(timezone.utc)
     pts = propagate_time_series(tle, start=now-timedelta(minutes=window_min),
                               end=now+timedelta(minutes=window_min),
@@ -152,7 +155,7 @@ def orbit_track(tle=DEFAULT_TLE, now=None, window_min=30, step_min=2, r_mp=None,
 
 def slice_xz(p_dyn, bz_nt, n=72):
     """Precomputed X-Z (y=0) contours: magnetopause, bow shock, Earth."""
-    from models.external_field import shue_magnetopause_radius, bow_shock_radius
+    from solarwind.domain.models.external import shue_magnetopause_radius, bow_shock_radius
     th = [2*math.pi*i/n for i in range(n)]
     def contour(fn):
         return {"x": [round(fn(a)*math.cos(a), 4) for a in th],
@@ -176,6 +179,8 @@ def fetch_drivers():
         return {**DEFAULT_DRIVERS, "live": False, "error": str(exc)}
 
 def build_scene(drivers=None, tle=DEFAULT_TLE, **kw):
+    if drivers is not None and hasattr(drivers, 'as_dict'):
+        drivers = drivers.as_dict()
     drivers = dict(drivers) if drivers is not None else fetch_drivers()
     drivers.setdefault("live", False)
     now = kw.get("now") or datetime.now(timezone.utc)
@@ -210,28 +215,3 @@ def build_scene(drivers=None, tle=DEFAULT_TLE, **kw):
                              r_mp=r_mp, drivers=drivers),
     }
 
-def build_figure(drivers=None, **kw):
-    import plotly.graph_objects as go
-    scene = build_scene(drivers, **kw)
-    fig = go.Figure()
-    for name, colour, opacity in [("earth", "rgba(30,100,180,0.55)", 0.55),
-                                 ("magnetopause", "rgba(255,120,40,0.35)", 0.35),
-                                 ("bow_shock", "rgba(80,200,120,0.25)", 0.25)]:
-        x, y, z = scene[name]
-        fig.add_trace(go.Surface(x=x, y=y, z=z, colorscale=[[0, colour], [1, colour]],
-                                 opacity=opacity, showscale=False, name=name))
-    for i, line in enumerate(scene["field_lines"]):
-        fig.add_trace(go.Scatter3d(x=[p[0] for p in line], y=[p[1] for p in line], z=[p[2] for p in line],
-                                  mode="lines", name=f"field line {i}", line=dict(color="cyan", width=2)))
-    orb = scene["orbit"]
-    fig.add_trace(go.Scatter3d(x=[p["gsm"][0] for p in orb], y=[p["gsm"][1] for p in orb], z=[p["gsm"][2] for p in orb],
-                              mode="markers+lines", name="orbit (MLT annotated)",
-                              text=[f"MLT {p['mlt']:.1f}h {p['regime']}" for p in orb],
-                              marker=dict(size=4, color="yellow"), line=dict(color="yellow")))
-    fig.update_layout(title=f"Magnetopause / bow shock — P_dyn={scene['p_dyn_npa']} nPa, R_mp={scene['r_mp_re']} R_E (live={scene['drivers'].get('live')})",
-                      scene=dict(xaxis_title="X GSM (R_E)", yaxis_title="Y GSM (R_E)", zaxis_title="Z GSM (R_E)",
-                                 aspectmode="data"), margin=dict(l=0, r=0, t=40, b=0))
-    return fig
-
-if __name__ == "__main__":
-    print(build_figure().to_json()[:200])

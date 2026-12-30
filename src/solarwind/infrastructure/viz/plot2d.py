@@ -2,7 +2,7 @@
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from models.fields import subsolar_magnetopause_re
+from solarwind.domain.models.fields import subsolar_magnetopause_re
 
 def plot_slice(p_dyn=2.0, bz=0.0, out="slice.png"):
     r_mp = subsolar_magnetopause_re(p_dyn, bz)

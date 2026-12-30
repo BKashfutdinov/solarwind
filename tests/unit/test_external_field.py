@@ -1,11 +1,10 @@
-import os, sys, math
+import math
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
-from models.fields import igrf_field, subsolar_magnetopause_re, dynamic_pressure_npa
-from models.external_field import (
+from solarwind.domain.models.fields import igrf_field, subsolar_magnetopause_re, dynamic_pressure_npa
+from solarwind.domain.models.external import (
     ring_current_field, tail_sheet_field, magnetopause_current_field,
     external_field, total_field, ExternalFieldParams,
     shue_magnetopause_radius, magnetopause_point, magnetopause_surface,

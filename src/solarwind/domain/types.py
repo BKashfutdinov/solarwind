@@ -1,0 +1,130 @@
+"""Shared domain types (Onion-lite inner ring): no I/O, no web, no plotting.
+
+``Drivers``: live SWPC drivers as a plain dataclass (was a dict in
+``viz/plot3d`` / ``application.scene_builder``).
+``OrbitPoint``: SGP4 propagation result (moved from ``sim/sgp4_orbit``).
+``OmniRecord`` + validation: moved from ``infrastructure/ingest/omni``
+so the domain owns the record shape; ``omni`` imports it back.
+"""
+import math
+from dataclasses import dataclass, field
+from datetime import datetime
+
+__all__ = ["Drivers", "OrbitPoint", "OmniRecord", "OmniValidationError"]
+
+
+@dataclass(frozen=True)
+class Drivers:
+    """Solar-wind / IMF drivers for a scene or live-point run."""
+    n_cm3: float = 5.0
+    v_kms: float = 400.0
+    bx: float = 0.0
+    by: float = 0.0
+    bz: float = 0.0
+    live: bool = False
+    time_tag: str | None = None
+
+    def as_dict(self) -> dict:
+        return {"n_cm3": self.n_cm3, "v_kms": self.v_kms,
+                "bx": self.bx, "by": self.by, "bz": self.bz,
+                "live": self.live, "time_tag": self.time_tag}
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "Drivers":
+        return cls(n_cm3=float(d["n_cm3"]), v_kms=float(d["v_kms"]),
+                   bx=float(d.get("bx", 0.0)), by=float(d.get("by", 0.0)),
+                   bz=float(d.get("bz", 0.0)), live=bool(d.get("live", False)),
+                   time_tag=d.get("time_tag"))
+
+
+# Plausible physical ranges (inclusive).  NaN (missing) passes validation.
+_RANGES = {
+    "speed_km_s": (0.0, 2000.0), "density_cm3": (0.0, 1000.0),
+    "temperature_k": (0.0, 5e6), "pressure_npa": (0.0, 100.0),
+    "bx_gsm": (-200.0, 200.0), "by_gsm": (-200.0, 200.0),
+    "bz_gsm": (-200.0, 200.0), "b_mag": (0.0, 200.0),
+    "dst_nt": (-450.0, 200.0), "kp": (0.0, 99.0),
+    "alpha_ratio": (0.0, 1.0), "plasma_beta": (0.0, 200.0),
+    "alfven_mach": (0.0, 100.0), "electric_field_mv_m": (-100.0, 100.0),
+}
+
+
+
+class OmniValidationError(ValueError):
+    """A parsed record is malformed or physically implausible."""
+
+
+
+@dataclass(frozen=True)
+class OmniRecord:
+    """One synchronised wind+mag record (IMF in GSM, wind in GSE speed)."""
+    timestamp: datetime
+    resolution: str  # "hourly" or "1min"
+    speed_km_s: float = math.nan
+    density_cm3: float = math.nan
+    temperature_k: float = math.nan
+    pressure_npa: float = math.nan
+    bx_gsm: float = math.nan
+    by_gsm: float = math.nan
+    bz_gsm: float = math.nan
+    b_mag: float = math.nan
+    dst_nt: float = math.nan
+    kp: float = math.nan
+    extra: dict = field(default_factory=dict)
+
+    def __post_init__(self):
+        # Single source of truth for range validation: every numeric
+        # field, whether a dataclass attribute or an ``extra`` entry,
+        # is checked here exactly once (fill conversion happens
+        # earlier, in _build_record, before construction).
+        if self.timestamp.tzinfo is None:
+            raise OmniValidationError("timestamp must be timezone-aware (UTC)")
+        if self.resolution not in ("hourly", "1min"):
+            raise OmniValidationError(f"unknown resolution {self.resolution!r}")
+        if self.extra is None:
+            raise OmniValidationError("extra must be a dict, not None")
+        _validate_ranges(
+            {name: getattr(self, name) for name in (
+                "speed_km_s", "density_cm3", "temperature_k",
+                "pressure_npa", "bx_gsm", "by_gsm", "bz_gsm",
+                "b_mag", "dst_nt", "kp")},
+            extra=self.extra)
+
+
+
+def _validate_ranges(values, extra=None):
+    """Validate every numeric value against _RANGES (NaN passes).
+
+    The only range-validation entry point; called from
+    OmniRecord.__post_init__ on the final (fill-converted) values,
+    including ``extra`` entries. _build_record does not validate
+    ranges itself.
+    """
+    for name, val in values.items():
+        if isinstance(val, (int, float)) and not isinstance(val, bool) \
+                and math.isfinite(val) and name in _RANGES:
+            lo, hi = _RANGES[name]
+            if not (lo <= val <= hi):
+                raise OmniValidationError(f"{name}={val!r} outside [{lo}, {hi}]")
+    if extra:
+        for name, val in extra.items():
+            if isinstance(val, (int, float)) and not isinstance(val, bool) \
+                    and math.isfinite(val) and name in _RANGES:
+                lo, hi = _RANGES[name]
+                if not (lo <= val <= hi):
+                    raise OmniValidationError(
+                        f"extra[{name!r}]={val!r} outside [{lo}, {hi}]")
+
+
+
+@dataclass(frozen=True)
+class OrbitPoint:
+    time: datetime            # aware UTC
+    eci_km: tuple             # (x, y, z) km
+    velocity_km_s: tuple      # (vx, vy, vz) km/s, ECI
+    ecef_re: tuple           # (x, y, z) R_E
+    gsm_re: tuple            # (x, y, z) R_E
+    r_mp_re: float          # magnetopause standoff used for classification
+    regime: str             # coords.gsm.classify_orbit_point(gsm_re, r_mp)
+
+

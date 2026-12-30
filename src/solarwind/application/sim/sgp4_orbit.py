@@ -14,23 +14,19 @@ Units: positions in km for ECI, in Earth radii (R_E) for ECEF/GSM.
 Velocities (when returned) are km/s in ECI.  R_E = 6378.135 km (WGS84,
 the ``radiusearthkm`` used by ``sgp4``).
 """
-import math
-import os
-import sys
-from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-from sgp4.api import SGP4_ERRORS, Satrec, WGS84, jday
+from sgp4.api import SGP4_ERRORS, Satrec, WGS84
 from sgp4.conveniences import jday_datetime
 try:
     from sgp4.io import verify_checksum
 except ImportError:  # pragma: no cover
     verify_checksum = None
 
-from coords.gsm import RE_KM, _as_utc, classify_orbit_point, ecef_to_gsm, eci_to_ecef
-from models.fields import subsolar_magnetopause_re
+from solarwind.domain.coords.time_frames import _as_utc
+from solarwind.domain.types import OrbitPoint
+from solarwind.domain.coords.gsm import RE_KM, classify_orbit_point, ecef_to_gsm, eci_to_ecef
+from solarwind.domain.models.fields import subsolar_magnetopause_re
 
 
 
@@ -85,17 +81,6 @@ def parse_tle(tle):
 # ---------------------------------------------------------------------------
 # Propagation / time series
 # ---------------------------------------------------------------------------
-
-@dataclass(frozen=True)
-class OrbitPoint:
-    time: datetime            # aware UTC
-    eci_km: tuple             # (x, y, z) km
-    velocity_km_s: tuple      # (vx, vy, vz) km/s, ECI
-    ecef_re: tuple           # (x, y, z) R_E
-    gsm_re: tuple            # (x, y, z) R_E
-    r_mp_re: float          # magnetopause standoff used for classification
-    regime: str             # coords.gsm.classify_orbit_point(gsm_re, r_mp)
-
 
 def propagate_point(sat, dt, r_mp_re):
     """Propagate ``sat`` to ``dt`` and return an ``OrbitPoint``."""

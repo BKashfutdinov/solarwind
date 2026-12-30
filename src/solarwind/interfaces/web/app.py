@@ -1,15 +1,14 @@
 """Telemetry Cockpit — dark scientific dashboard.
 
-FastAPI serving Plotly 3D + a cockpit layout (status bar, 3D scene,
-right panel, timeline scrubber). ``viz/plot3d.py`` is the backend.
-Run:  python viz/web.py        (or: uvicorn viz.web:app --host 0.0.0.0 --port 8000)
+FastAPI (uvicorn) serving Plotly 3D HTML. Backend: ``application.scene_builder``
+(``infrastructure.viz.plot3d`` adds Plotly figures). Run: ``python -m solarwind.interfaces.web.app``
+(or: ``uvicorn solarwind.interfaces.web.app:app --host 0.0.0.0 --port 8003``).
 """
-import json, math, os, sys
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import json, math, os
 
 from fastapi import FastAPI, Query, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse
-from viz.plot3d import build_scene, build_figure, fetch_drivers, tle_for_preset, WINDOW_MINUTES
+from solarwind.application.scene_builder import (build_scene, fetch_drivers, field_lines, field_line_meta, WINDOW_MINUTES, tle_for_preset)
 
 app = FastAPI(title="Telemetry Cockpit", version="1.0")
 
@@ -36,10 +35,10 @@ def scene(n_lines: int = Query(8, ge=1, le=32),
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     data = build_scene(tle_preset=tle_preset, window_min=window_minutes, n_lines=n_lines)
     if n_lines != 8:
-        from viz.plot3d import field_lines
+        from solarwind.application.scene_builder import field_lines
         data["field_lines"] = field_lines(data["drivers"], n_lines=n_lines)
         try:
-            from viz.plot3d import field_line_meta
+            from solarwind.application.scene_builder import field_line_meta
             data["field_line_meta"] = field_line_meta(data["drivers"], n_lines=n_lines)
         except Exception:
             pass
@@ -256,4 +255,4 @@ def index(tle_preset: str = Query("vanguard"), window_minutes: int = Query(30, g
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host=os.environ.get("HOST", "0.0.0.0"), port=int(os.environ.get("PORT", "8000")))
+    uvicorn.run(app, host=os.environ.get("HOST", "0.0.0.0"), port=int(os.environ.get("PORT", "8003")))

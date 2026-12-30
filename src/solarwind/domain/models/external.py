@@ -42,7 +42,7 @@ Boundaries (Shue & Ness 1998 shape, Fairfield 1971 subsolar scaling):
 import math
 from dataclasses import dataclass
 
-from models.fields import (
+from solarwind.domain.models.fields import (
     igrf_field,
     dynamic_pressure_npa,
     subsolar_magnetopause_re,

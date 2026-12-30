@@ -1,9 +1,7 @@
 """Orbit weather run: given position (R_E, GSM) and L1 data, classify regime."""
-import sys, os
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from ingest.swpc import fetch_wind, fetch_mag
-from models.fields import dynamic_pressure_npa, subsolar_magnetopause_re
-from coords.gsm import classify_orbit_point
+from solarwind.infrastructure.ingest.swpc import fetch_wind, fetch_mag
+from solarwind.domain.models.fields import dynamic_pressure_npa, subsolar_magnetopause_re
+from solarwind.domain.coords.gsm import classify_orbit_point
 
 def run(pos_re=(6.6, 0.0, 0.0)):
     wind = fetch_wind(); mag = fetch_mag()

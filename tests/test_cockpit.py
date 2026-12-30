@@ -2,8 +2,8 @@ import os, sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pytest
 from fastapi.testclient import TestClient
-import viz.web as web
-import viz.plot3d as plot3d
+import solarwind.interfaces.web.app as web
+import solarwind.application.scene_builder as plot3d
 
 @pytest.fixture()
 def client():

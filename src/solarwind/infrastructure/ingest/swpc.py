@@ -1,5 +1,6 @@
 """NOAA SWPC RTSW near-real-time client (L1)."""
-import json, urllib.request
+import json
+import urllib.request
 
 RTSW_WIND_URL = "https://services.swpc.noaa.gov/json/rtsw/rtsw_wind_1m.json"
 RTSW_MAG_URL = "https://services.swpc.noaa.gov/json/rtsw/rtsw_mag_1m.json"
