@@ -185,7 +185,7 @@ footer{{padding:4px 12px;color:#9ab;font-size:12px}}
 <select id="plane-selector" aria-label="Plane selector">
 <option value="3d">3D</option><option value="xz" selected>X-Z</option><option value="xy">X-Y</option><option value="yz">Y-Z</option></select>
 </div>
-<svg id="slice2d" viewBox="0 0 900 360" preserveAspectRatio="none">
+<svg id="slice2d" viewBox="0 0 900 360" preserveAspectRatio="xMidYMid meet">
 <g id="slice-xz-g">
 {poly(sl_xz.get('bow_shock', {}), 'z', 'rgba(79,195,247,0.18)')}{poly(sl_xz.get('magnetopause', {}), 'z', 'rgba(47,214,126,0.18)')}<rect x="{450.0-20*scale2d:.1f}" y="{180.0-scale2d:.1f}" width="{12*scale2d:.1f}" height="{2*scale2d:.1f}" fill="rgba(255,90,90,0.25)"/>
 {belt_circles('z')}
@@ -211,7 +211,7 @@ footer{{padding:4px 12px;color:#9ab;font-size:12px}}
 </g>
 <line id="vel2d" x1="450" y1="180" x2="450" y2="180" stroke="#ff5a5a" stroke-width="2"/>
 <circle id="sat2d" cx="450" cy="180" r="5" fill="#ff5a5a"/>
-</svg><div id="slice-note">Zones (light fill, schematic): magnetosphere (green fill) inside orange magnetopause; magnetosheath between orange magnetopause and green dashed bow shock; tail/plasma-sheet band (red) at x &minus;20&ndash;&minus;8 R_E; radiation belts (yellow dashed rings, schematic radii 1.5&ndash;4.5 R_E). Axes: +X Sun, +Z North (X&minus;Y Dusk).</div>
+</svg><div id="slice-note">Zones (light fill, schematic): magnetosphere (green fill) inside orange magnetopause; magnetosheath between orange magnetopause and green dashed bow shock; tail/plasma-sheet band (red) at x &minus;20&ndash;&minus;8 R_E; radiation belts (yellow dashed rings, schematic radii 1.5&ndash;4.5 R_E). Axes: X-Z plane: +X Sun (Sun direction), +Z North; X-Y plane: +X Sun, +Y Dusk; Y-Z plane: +Y Dusk, +Z North.</div>
 </div>
 <div id="scale-bar" style="margin:4px 0;font-size:12px;color:#8fd7ff" title="Scale bar: 10 R_E in GSM (Earth-centre origin)"><span style="display:inline-block;width:{10*scale2d:.0f}px;border-bottom:2px solid #8fd7ff;border-left:1px solid #8fd7ff;border-right:1px solid #8fd7ff"></span> 10 R_E
 </aside>

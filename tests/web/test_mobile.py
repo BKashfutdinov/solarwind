@@ -24,3 +24,21 @@ def test_mobile_layout_and_collapsible_layers(client, monkeypatch):
     # collapsed by default: no open attribute on the details element
     assert '<details id="layers-details" open' not in r.text and '<details open' not in r.text
     assert 'data-layer="magnetopause"' in r.text
+
+def test_svg_slice_proportions_and_axis_labels(client, monkeypatch):
+    monkeypatch.setattr(web, "build_scene", lambda *a, **k: {
+        "timestamp_utc": "2026-01-01T00:00:00+00:00", "live": True, "r_mp_re": 10.0,
+        "p_dyn_npa": 1.0, "bz_gsm_nt": 0.0, "dst_nt": 0.0, "tle_preset": "vanguard",
+        "window_min": 30, "drivers": {}, "field_lines": [], "field_line_meta": [],
+        "orbit": [{"time": "2026-01-01T00:00:00+00:00", "gsm_re": [1, 0, 0], "mlt": 12.0, "regime": "magnetosphere", "velocity_gsm_kms": [1, 0, 0]}],
+        "slice_xz": {"magnetopause": {"x": [10], "z": [0]}, "bow_shock": {"x": [13], "z": [0]}, "earth": {"x": [1], "z": [0]}},
+        "slice_xy": {"magnetopause": {"x": [10], "y": [0]}, "bow_shock": {"x": [13], "y": [0]}, "earth": {"x": [1], "y": [0]}},
+        "slice_yz": {"magnetopause": {"y": [10], "z": [0]}, "bow_shock": {"y": [13], "z": [0]}, "earth": {"y": [1], "z": [0]}}})
+    r = client.get("/")
+    assert 'preserveAspectRatio="xMidYMid meet"' in r.text
+    assert 'preserveAspectRatio="none"' not in r.text
+    assert r.text.count('>+X Sun</text>') >= 2
+    assert '>+Z North</text>' in r.text
+    assert "X-Z plane: +X Sun (Sun direction), +Z North" in r.text
+    assert "X&minus;Y Dusk" not in r.text and "(X-Y Dusk)" not in r.text
+    assert "X-Y plane: +X Sun, +Y Dusk" in r.text
