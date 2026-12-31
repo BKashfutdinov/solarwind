@@ -3,7 +3,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from solarwind.interfaces.web import app as web
-from solarwind.application import scene_builder as plot3d
+import solarwind.application.scene_builder as plot3d
 
 
 @pytest.fixture()
