@@ -67,12 +67,12 @@ ORBIT_PRESETS = {
                  "windows_min": (1440, 4320, 7200), "default_step_min": 120,
                  "scene_range_re": 70.0, "x_range_re": (-75, 25), "yz_range_re": (-65, 65)},
     "libration_transfer": {"id": "libration_transfer", "kind": "libration_transfer",
-                 "label": "Libration Transfer to L1 ~260 R_E",
-                 "ephemeris_label": "Schematic Kepler transfer, perigee 1.066 R_E to apogee 260 R_E (L1, no SGP4/SPICE)",
+                 "label": "Libration Transfer to L1 ~235 R_E",
+                 "ephemeris_label": "Schematic Kepler transfer, perigee 1.066 R_E to apogee 235 R_E (L1, no SGP4/SPICE)",
                  "windows_min": (1440, 4320, 7200), "default_step_min": 120,
                  "scene_range_re": 260.0, "x_range_re": (-260, 40), "yz_range_re": (-40, 40)},
     "halo": {"id": "halo", "kind": "halo", "label": "L1 Halo (Sun-Earth)",
-                 "ephemeris_label": "Schematic halo orbit about L1 at 260 R_E (no SGP4/SPICE)",
+                 "ephemeris_label": "Schematic halo orbit about L1 at 235 R_E (no SGP4/SPICE)",
                  "windows_min": (1440, 4320, 7200), "default_step_min": 120,
                  "scene_range_re": 260.0, "x_range_re": (-260, 40), "yz_range_re": (-40, 40)},
     "l1_transfer": {"id": "l1_transfer", "kind": "l1_transfer", "label": "L1 Transfer (Sun-Earth)",
@@ -192,6 +192,18 @@ def field_line_meta(drivers, n_lines=8, p_dyn=None, **kw):
     """Thin wrapper: meta from the single ``_field_lines_and_meta`` trace."""
     return _field_lines_and_meta(drivers, n_lines=n_lines, p_dyn=p_dyn, **kw)[1]
 
+
+def _annotate_env(view, drivers, r_mp):
+    """Attach local environment fields to an OrbitPointView."""
+    from solarwind.domain.environment import local_environment
+    env = local_environment(view.gsm_re, drivers, r_mp)
+    return OrbitPointView(time=view.time, gsm_re=view.gsm_re, mlt=view.mlt,
+        regime=env.regime, r_mp=view.r_mp, r_re=view.r_re, alt_re=view.alt_re,
+        velocity_gsm_kms=view.velocity_gsm_kms, source_tag=env.source_tag,
+        lag_min=env.lag_min, local_n_cm3=env.local_n_cm3, local_v_kms=env.local_v_kms,
+        local_p_dyn_npa=env.local_p_dyn_npa, local_bz_nt=env.local_bz_nt,
+        condition_note=env.condition_note)
+
 def lunar_orbit_track(now=None, window_hours=24, step_hours=2, r_mp=None,
                      drivers=None, perigee_re=1.066, apogee_re=60.3, transfer_hours=96.0, phase_deg=0.0):
     """Lunar-transfer track from perigee at now-window_hours to now+window_hours."""
@@ -212,9 +224,9 @@ def lunar_orbit_track(now=None, window_hours=24, step_hours=2, r_mp=None,
     for i, p in enumerate(pts):
         x, y, z = p.gsm_re
         r = math.sqrt(x*x+y*y+z*z)
-        out.append(OrbitPointView(time=p.time, gsm_re=(x, y, z), mlt=mlt_from_gsm(x, y),
+        out.append(_annotate_env(OrbitPointView(time=p.time, gsm_re=(x, y, z), mlt=mlt_from_gsm(x, y),
                     regime=p.regime, r_mp=p.r_mp_re, r_re=r, alt_re=r-1.0,
-                    velocity_gsm_kms=p.velocity_gsm_kms))
+                    velocity_gsm_kms=p.velocity_gsm_kms), drivers, r_mp))
     return out, moon_marker_gsm(apogee_re=apogee_re, phase_deg=phase_deg)
 
 def orbit_track(tle=DEFAULT_TLE, now=None, window_min=30, step_min=2, r_mp=None,
@@ -247,9 +259,9 @@ def orbit_track(tle=DEFAULT_TLE, now=None, window_min=30, step_min=2, r_mp=None,
         x, y, z = p.gsm_re
         d = tuple(p.velocity_gsm_kms[k] for k in range(3))
         r = math.sqrt(x*x+y*y+z*z)
-        out.append(OrbitPointView(time=p.time, gsm_re=(x, y, z), mlt=mlt_from_gsm(x, y),
+        out.append(_annotate_env(OrbitPointView(time=p.time, gsm_re=(x, y, z), mlt=mlt_from_gsm(x, y),
                     regime=p.regime, r_mp=p.r_mp_re, r_re=r, alt_re=r-1.0,
-                    velocity_gsm_kms=d))
+                    velocity_gsm_kms=d), drivers, r_mp))
     return out
 
 def slice_plane(plane, p_dyn, bz_nt, n=72):
@@ -313,21 +325,16 @@ def yz_regime(y, z, p_dyn, bz_nt):
 LONG_KINDS = ("lunar_transfer", "libration_transfer", "halo", "l1_transfer", "l1_halo", "l2_halo", "eml1_halo")
 def _long_orbit_track(kind, now, window_hours, step_hours, drivers, r_mp, preset_name=None):
     from solarwind.application.sim.libration import generate_libration_transfer, generate_halo_orbit, libration_point_gsm
-    from solarwind.application.sim.l1_halo import propagate_halo, propagate_libration_transfer, L1_RE
     start = now - timedelta(hours=window_hours)
     if kind == "lunar_transfer":
         return lunar_orbit_track(now=now, window_hours=window_hours, step_hours=step_hours, drivers=drivers)
     if kind in ("libration_transfer", "l1_transfer"):
-        if kind == "l1_transfer":
-            pts = generate_libration_transfer(start, end=now+timedelta(hours=window_hours), step=timedelta(hours=step_hours), point="L1", duration_days=4.0, r_mp_re=r_mp)
-            marker = libration_point_gsm(system="sun_earth", point="L1")
-        else:
-            pts = propagate_libration_transfer(start, end=now+timedelta(hours=window_hours), step=timedelta(hours=step_hours), r_mp_re=r_mp)
-            marker = (L1_RE, 0.0, 0.0)
+        pts = generate_libration_transfer(start, end=now+timedelta(hours=window_hours), step=timedelta(hours=step_hours), point="L1", duration_days=4.0, r_mp_re=r_mp)
+        marker = libration_point_gsm(system="sun_earth", point="L1")
     elif kind in ("halo", "l1_halo", "l2_halo", "eml1_halo"):
         if kind == "halo":
-            pts = propagate_halo(start, end=now+timedelta(hours=window_hours), step=timedelta(hours=step_hours), r_mp_re=r_mp)
-            marker = libration_point_gsm(system="sun_earth", point="L1") if preset_name == "l1_halo" else (L1_RE, 0.0, 0.0)
+            pts = generate_halo_orbit(start, end=now+timedelta(hours=window_hours), step=timedelta(hours=step_hours), system="sun_earth", point="L1", r_mp_re=r_mp)
+            marker = libration_point_gsm(system="sun_earth", point="L1")
         elif kind == "l1_halo":
             pts = generate_halo_orbit(start, end=now+timedelta(hours=window_hours), step=timedelta(hours=step_hours), system="sun_earth", point="L1", r_mp_re=r_mp)
             marker = libration_point_gsm(system="sun_earth", point="L1")
@@ -340,17 +347,17 @@ def _long_orbit_track(kind, now, window_hours, step_hours, drivers, r_mp, preset
     out=[]
     for pt in pts:
         x,y,z=pt.gsm_re; r=math.sqrt(x*x+y*y+z*z)
-        out.append(OrbitPointView(time=pt.time, gsm_re=(x,y,z), mlt=mlt_from_gsm(x,y), regime=pt.regime, r_mp=pt.r_mp_re, r_re=r, alt_re=r-1.0, velocity_gsm_kms=pt.velocity_gsm_kms))
+        out.append(_annotate_env(OrbitPointView(time=pt.time, gsm_re=(x,y,z), mlt=mlt_from_gsm(x,y), regime=pt.regime, r_mp=pt.r_mp_re, r_re=r, alt_re=r-1.0, velocity_gsm_kms=pt.velocity_gsm_kms), drivers, r_mp))
     return out, marker
 
 def reference_orbits(now=None, r_mp=None, drivers=None):
-    """Dashed reference contours (schematic): GEO 6.6, Moon 60.3, L1 260 R_E."""
+    """Dashed reference contours (schematic): GEO 6.6, Moon 60.3, L1 235 R_E."""
     def ring(r, n=72):
         return tuple((r*math.cos(2*math.pi*i/n), r*math.sin(2*math.pi*i/n), 0.0) for i in range(n+1))
     return (
         {"id":"geo","label":"GEO ~6.6 R_E","kind":"reference","radius_re":6.6,"points":ring(6.6)},
         {"id":"moon","label":"Moon ~60.3 R_E","kind":"reference","radius_re":60.3,"points":ring(60.3)},
-        {"id":"l1","label":"L1 ~260 R_E","kind":"reference","radius_re":260.0,"points":ring(260.0)},
+        {"id":"l1","label":"L1 ~235 R_E","kind":"reference","radius_re":235.0,"points":ring(235.0)},
     )
 
 def build_scene(drivers=None, tle=DEFAULT_TLE, drivers_provider=None, **kw):

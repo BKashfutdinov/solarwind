@@ -149,6 +149,13 @@ class OrbitPointView:
     r_re: float
     alt_re: float
     velocity_gsm_kms: tuple
+    source_tag: str | None = None
+    lag_min: float | None = None
+    local_n_cm3: float | None = None
+    local_v_kms: float | None = None
+    local_p_dyn_npa: float | None = None
+    local_bz_nt: float | None = None
+    condition_note: str = ""
 
 @dataclass(frozen=True)
 class Contour:
