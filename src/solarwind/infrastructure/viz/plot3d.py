@@ -338,15 +338,5 @@ def build_figure_html(scene, include_plotlyjs="local"):
     ).to_html(full_html=False, include_plotlyjs=include_plotlyjs)
 
 
-if __name__ == "__main__":
-    from solarwind.application.scene_builder import build_scene
-    from solarwind.application.serialization import serialize_scene
-
-    fig = build_figure(
-        drivers_provider=lambda: {
-            "n_cm3": 5.0, "v_kms": 400.0, "bx": 0.0, "by": 0.0, "bz": 0.0
-        },
-        serializer=serialize_scene,
-        scene_builder=build_scene,
-    )
-    print(fig.to_json()[:200])
+# No __main__ demo: infrastructure must not import application. Callers
+# (CLI/web) pass scene_builder/serializer callbacks to build_figure.

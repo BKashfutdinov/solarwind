@@ -50,7 +50,12 @@ def parse_module_summary(path: Path) -> dict:
     imports: set[str] = set()
 
     for node in tree.body:
-        if isinstance(node, ast.Assign):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                imports.add(alias.name)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            imports.add(node.module)
+        elif isinstance(node, ast.Assign):
             for target in node.targets:
                 if isinstance(target, ast.Name) and target.id == "__all__":
                     if isinstance(node.value, (ast.List, ast.Tuple)):
@@ -69,6 +74,12 @@ def parse_module_summary(path: Path) -> dict:
         elif isinstance(node, ast.ImportFrom) and node.module:
             imports.add(node.module)
 
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                imports.add(alias.name)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            imports.add(node.module)
     return {
         "doc": doc,
         "exports": exports,
@@ -161,6 +172,11 @@ def main() -> None:
     out_path = root / args.output
     out_path.write_text("\n".join(lines), encoding="utf-8")
     print(f"Wrote {out_path} ({out_path.stat().st_size} bytes)")
+    if violations:
+        print("Boundary Warnings (non-empty): failing")
+        for v in sorted(set(violations)):
+            print(f"- {v}")
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

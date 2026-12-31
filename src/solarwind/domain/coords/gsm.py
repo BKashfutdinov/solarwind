@@ -1,6 +1,7 @@
 """GSM coordinate helpers: ECI<->ECEF<->GSM conversions, solar ephemeris, GSM basis, regime classification."""
 
-__all__ = ["RE_KM", "magnitude", "classify_orbit_point", "gmst_deg",
+__all__ = ["RE_KM", "magnitude", "classify_orbit_point", "gmst_deg", "libration_point_gsm",
+           "SUN_EARTH_L1_RE", "SUN_EARTH_L2_RE", "EARTH_MOON_L1_RE", "EARTH_MOON_L2_RE", "MOON_RE",
            "eci_to_ecef", "sun_position_eci", "gsm_basis", "ecef_to_gsm",
            "eci_to_gsm", "eci_velocity_to_gsm", "ecef_velocity_to_gsm", "velocity_gsm"]
 import math
@@ -121,3 +122,29 @@ def velocity_gsm(eci_pos_km, eci_vel_km_s, dt):
     omega_x_r = _cross(omega, (rx, ry, rz))
     ecef_vel = tuple(vrot[i] - omega_x_r[i] for i in range(3))
     return ecef_velocity_to_gsm(ecef_vel, dt)
+
+
+# Libration-point geometry (pure constants; single source for domain/application/infrastructure)
+SUN_EARTH_L1_RE = 235.0
+SUN_EARTH_L2_RE = -235.0
+EARTH_MOON_L1_RE = 51.2
+EARTH_MOON_L2_RE = 69.3
+MOON_RE = 60.3
+
+def libration_point_gsm(system="sun_earth", point="L1", distance_re=None):
+    """GSM (x, y, z) in R_E of a libration point (sign fixed by system/point)."""
+    if system not in ("sun_earth", "earth_moon"):
+        raise ValueError(f"system must be one of ('sun_earth', 'earth_moon'), got {system!r}")
+    if point not in ("L1", "L2"):
+        raise ValueError(f"point must be one of ('L1', 'L2'), got {point!r}")
+    if system == "sun_earth":
+        default = SUN_EARTH_L1_RE if point == "L1" else SUN_EARTH_L2_RE
+        sign = 1.0 if point == "L1" else -1.0
+    else:
+        default = EARTH_MOON_L1_RE if point == "L1" else EARTH_MOON_L2_RE
+        sign = 1.0
+    if distance_re is None:
+        return (default, 0.0, 0.0)
+    if float(distance_re) <= 0:
+        raise ValueError(f"distance_re must be > 0, got {distance_re!r}")
+    return (sign * float(distance_re), 0.0, 0.0)
