@@ -42,7 +42,7 @@ def _resolve_scene_params(tle_preset=None, orbit=None, window_minutes=None, wind
         raise HTTPException(status_code=422, detail="orbit and tle_preset disagree")
     if preset not in ORBIT_PRESETS:
         raise HTTPException(status_code=422, detail=f"unknown orbit preset {preset!r}; choices: {sorted(ORBIT_PRESETS)}")
-    _SCALES = {"auto":"auto","near":"near","leo":"near","lunar":"lunar","l1":"l1","260":"l1","75":"lunar","20":"near"}
+    _SCALES = {"auto":"auto","near":"near","leo":"near","lunar":"lunar","l1":"l1","260":"l1","280":"l1","75":"lunar","20":"near"}
     if scale is not None and scale not in _SCALES:
         raise HTTPException(status_code=422, detail="scale must be one of ('auto', 'near', 'lunar', 'l1')")
     if scale is not None: scale=_SCALES[scale]
@@ -230,7 +230,7 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 <option value="low_inclination"{{" selected" if scene.get("tle_preset")=="low_inclination" else ""}}>Low Inclination TLE</option>
 <option value="iss"{{" selected" if scene.get("tle_preset")=="iss" else ""}}>ISS/LEO ~420km TLE</option>
 <option value="lunar_transfer"{{" selected" if scene.get("tle_preset")=="lunar_transfer" else ""}}>Lunar Transfer TLI ~60 R_E</option>
-<option value="libration_transfer"{{" selected" if scene.get("tle_preset")=="libration_transfer" else ""}}>Libration Transfer to L1 ~260 R_E</option>
+<option value="libration_transfer"{{" selected" if scene.get("tle_preset")=="libration_transfer" else ""}}>Libration Transfer to L1 ~235 R_E</option>
 <option value="halo"{{" selected" if scene.get("tle_preset")=="halo" else ""}}>L1 Halo (Sun-Earth)</option>
 <option value="l1_halo"{{" selected" if scene.get("tle_preset")=="l1_halo" else ""}}>L1 Halo (Sun-Earth)</option>
 <option value="l1_transfer"{{" selected" if scene.get("tle_preset")=="l1_transfer" else ""}}>L1 Transfer ~235 R_E</option>
@@ -244,7 +244,7 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 <option value="4320" data-kind="lunar"{{" selected" if scene.get("window_min")==4320 else ""}}>72 h</option>
 <option value="7200" data-kind="lunar"{{" selected" if scene.get("window_min")==7200 else ""}}>120 h</option></select></label>
 <label style="white-space:nowrap">Scale <select id="scale-switch" aria-label="Scale switch">
-<option value="auto" selected>Auto</option><option value="near">Near (20)</option><option value="leo">Near (20)</option><option value="lunar">Lunar (75)</option><option value="l1">L1 (260)</option></select></label>
+<option value="auto" selected>Auto</option><option value="near">Near (20)</option><option value="leo">Near (20)</option><option value="lunar">Lunar (75)</option><option value="l1">L1 (280)</option></select></label>
 </div>
 </header>
 <span id="status" role="status" aria-live="polite"></span><div id="legend-row" aria-label="Legend"><span><span style="color:#ff8c1a">■</span> Magnetopause (orange)</span><span><span style="color:#2fd67e">■</span> Bow shock / open field lines (green, dashed)</span><span><span style="color:#ffd166">■</span> Radiation belts (yellow, dashed)</span><span><span style="color:#4fc3f7">■</span> Magnetosheath / solar wind</span></div>
@@ -298,7 +298,7 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 <text id="slice-inset" x="20" y="340" fill="#8fd7ff" style="display:none">Inset: r&gt;20 R_E (auto-scale)</text><line id="vel2d" x1="450" y1="180" x2="450" y2="180" stroke="#ff5a5a" stroke-width="2"/>
 <g id="orbit-points-2d"></g>
 <circle id="sat2d" cx="450" cy="180" r="5" fill="#ff5a5a"/>
-</svg><div id="slice-note">Reference orbits (dashed, single scale, honest projection; auto-scale/inset for r&gt;20 R_E): GEO 6.6, Moon ~60.3, L1 260 R_E. Zones (schematic): magnetosphere (green, inside orange magnetopause); magnetosheath (orange to green dashed bow shock); tail band (red); belts (yellow dashed). X-Z plane: +X Sun (Sun direction), +Z North; X-Y plane: +X Sun, +Y Dusk; Y-Z plane: +Y Dusk, +Z North.</div>
+</svg><div id="slice-note">Reference orbits (dashed, single scale, honest projection; auto-scale/inset for r&gt;20 R_E): GEO 6.6, Moon ~60.3, L1 ~235 R_E. Zones (schematic): magnetosphere (green, inside orange magnetopause); magnetosheath (orange to green dashed bow shock); tail band (red); belts (yellow dashed). X-Z plane: +X Sun (Sun direction), +Z North; X-Y plane: +X Sun, +Y Dusk; Y-Z plane: +Y Dusk, +Z North.</div>
 </div>
 <div id="scale-bar" style="margin:4px 0;font-size:12px;color:#8fd7ff" title="Scale bar: 10 R_E in GSM (Earth-centre origin)"><span style="display:inline-block;width:{10*scale2d:.0f}px;border-bottom:2px solid #8fd7ff;border-left:1px solid #8fd7ff;border-right:1px solid #8fd7ff"></span> 10 R_E
 </aside>
@@ -418,7 +418,10 @@ function syncWindowForOrbit(){{const sel=document.getElementById('orbit-selector
 document.getElementById('orbit-selector').addEventListener('change',()=>{{syncWindowForOrbit(); refetch(currentParams());}});
 document.getElementById('window-selector').addEventListener('change',()=>refetch(currentParams()));
 document.getElementById('scale-switch').addEventListener('change',e=>{{const g=gd(); if(!g||!window.Plotly) return; const mode=e.target.value;
- const rng=mode==='l1'?[[-260,40],[-40,40]]:mode==='lunar'?[[-75,25],[-65,65]]:mode==='near'||mode==='leo'?[[-20,20],[-20,20]]:mode==='auto'&&scene.orbit_kind==='halo'||mode==='auto'&&scene.orbit_kind==='libration_transfer'?[[-260,40],[-40,40]]:mode==='auto'&&scene.orbit_kind==='lunar_transfer'?[[-75,25],[-65,65]]:[[-25,25],[-25,25]];
+ const _presetX=scene.x_range_re||[-25,25], _presetY=scene.yz_range_re||[-25,25];
+ let rng=mode==='l1'?[[-280,280],[-65,65]]:mode==='lunar'?[[-75,25],[-65,65]]:mode==='near'||mode==='leo'?[[-20,20],[-20,20]]:mode==='auto'?[_presetX,_presetY]:[_presetX,_presetY];
+ // auto: widen preset range to orbit extent +45 (never shrink) so L1 +235 is never clipped
+ if(mode==='auto' && orb.length){{ const xs=orb.map(p=>p.gsm_re[0]), ys=orb.map(p=>p.gsm_re[1]).concat(orb.map(p=>p.gsm_re[2])); if(Math.min(...xs)<rng[0][0]) rng[0][0]=Math.min(...xs)-45; if(Math.max(...xs)>rng[0][1]) rng[0][1]=Math.max(...xs)+45; if(Math.min(...ys)<rng[1][0]) rng[1][0]=Math.min(...ys)-45; if(Math.max(...ys)>rng[1][1]) rng[1][1]=Math.max(...ys)+45; }}
  
  Plotly.relayout(g,{{'scene.xaxis.range':rng[0],'scene.yaxis.range':rng[1],'scene.zaxis.range':rng[1]}},0);}});
 function resizePlot(){{const g=gd(); if(g&&window.Plotly&&window.Plotly.Plots) window.Plotly.Plots.resize(g);}} window.addEventListener('resize',resizePlot); window.addEventListener('orientationchange',resizePlot); const layersDetails=document.getElementById('layers-details'); if(layersDetails && window.matchMedia('(min-width: 901px)').matches) layersDetails.open=true;

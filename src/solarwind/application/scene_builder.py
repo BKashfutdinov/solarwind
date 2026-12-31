@@ -301,6 +301,8 @@ def build_scene(drivers=None, tle=DEFAULT_TLE, drivers_provider: DriversProvider
         ephemeris_label=EPHEMERIS_LABELS[orbit_name],
         suggested_window_minutes=suggested_window_minutes(orbit_name, orbit_kind),
         scene_range_re=preset.get("scene_range_re", 25.0),
+        x_range_re=tuple(preset.get("x_range_re", (-25, 25))),
+        yz_range_re=tuple(preset.get("yz_range_re", (-25, 25))),
         moon_marker_gsm=(moon_marker if orbit_kind == "lunar_transfer" else None),
         moon_orbit_gsm=(moon_marker if orbit_kind == "lunar_transfer" else None),
         reference_orbits=reference_orbits(now=now, r_mp=r_mp, drivers=drivers),

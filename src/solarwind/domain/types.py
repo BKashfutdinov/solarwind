@@ -226,6 +226,8 @@ class Scene:
     ephemeris_label: str = ""
     suggested_window_minutes: int = 30
     scene_range_re: float = 25.0
+    x_range_re: tuple = (-25.0, 25.0)
+    yz_range_re: tuple = (-25.0, 25.0)
     moon_marker_gsm: tuple | None = None
     supported_windows_min: tuple = (30, 120, 360)
     moon_orbit_gsm: tuple | None = None
