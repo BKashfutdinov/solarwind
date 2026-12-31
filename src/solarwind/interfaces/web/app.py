@@ -10,6 +10,7 @@ from datetime import datetime as _dt
 from fastapi import FastAPI, Query, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse
 from solarwind.application.scene_builder import build_scene, WINDOW_MINUTES, LUNAR_WINDOW_HOURS, LONG_KINDS, ORBIT_PRESETS, orbit_kind_for_preset, orbit_preset, supported_windows_min
+from solarwind.domain.types import normalize_drivers
 from solarwind.infrastructure.ingest.drivers import fetch_drivers
 from solarwind.interfaces.web.schemas import serialize_scene
 from solarwind.infrastructure.viz.plot3d import build_figure_html, _build_figure_from_scene
@@ -23,8 +24,7 @@ def health():
 
 @app.get("/api/drivers")
 def drivers():
-    d = fetch_drivers()
-    return d.as_dict() if hasattr(d, 'as_dict') else dict(d)
+    return normalize_drivers(fetch_drivers()).as_dict()
 
 
 def _resolve_scene_params(tle_preset=None, orbit=None, window_minutes=None, window_min=None,

@@ -29,7 +29,7 @@ from solarwind.domain.models.fields import dynamic_pressure_npa, subsolar_magnet
 from solarwind.domain.models.external import (
     magnetopause_surface, bow_shock_surface, total_field, ExternalFieldParams,
 )
-from solarwind.domain.types import Drivers, FieldLineMeta, OrbitPointView, Contour, Slice, Scene
+from solarwind.domain.types import Drivers, DriversProvider, normalize_drivers, FieldLineMeta, OrbitPointView, Contour, Slice, Scene
 
 from solarwind.application.orbit_catalog import (
     DEFAULT_TLE, TLE_PRESETS, ORBIT_PRESETS, ORBIT_KINDS, LUNAR_WINDOW_HOURS, LUNAR_STEP_HOURS, EPHEMERIS_LABELS, WINDOW_MINUTES, tle_for_preset, orbit_preset, step_for_window, orbit_kind_for_preset, supported_windows_min, suggested_window_minutes, step_for_lunar_window,
@@ -84,9 +84,10 @@ def _field_lines_and_meta(drivers, n_lines=8, p_dyn=None, **kw):
     not recomputed.  ``field_lines`` / ``field_line_meta`` are thin
     wrappers over this single tracing place.
     """
+    drivers = normalize_drivers(drivers)
     if p_dyn is None:
-        p_dyn = dynamic_pressure_npa(drivers["n_cm3"], drivers["v_kms"])
-    params = ExternalFieldParams(imf=(drivers["bx"], drivers["by"], drivers["bz"]), p_dyn=p_dyn)
+        p_dyn = dynamic_pressure_npa(drivers.n_cm3, drivers.v_kms)
+    params = ExternalFieldParams(imf=(drivers.bx, drivers.by, drivers.bz), p_dyn=p_dyn)
     lines = []; meta = []
     for k in range(n_lines):
         phi = 2*math.pi*k/n_lines
@@ -128,10 +129,7 @@ def lunar_orbit_track(now=None, window_hours=24, step_hours=2, r_mp=None,
                      drivers=None, perigee_re=1.066, apogee_re=60.3, transfer_hours=96.0, phase_deg=0.0):
     """Lunar-transfer track from perigee at now-window_hours to now+window_hours."""
     from solarwind.application.sim.lunar_transfer import propagate_lunar_transfer, moon_marker_gsm
-    if drivers is None:
-        drivers = Drivers()
-    elif isinstance(drivers, dict):
-        drivers = Drivers.from_dict(drivers)
+    drivers = normalize_drivers(drivers)
     now = now or datetime.now(timezone.utc)
     if r_mp is None:
         r_mp = subsolar_magnetopause_re(dynamic_pressure_npa(drivers.n_cm3, drivers.v_kms), drivers.bz)
@@ -153,20 +151,15 @@ def orbit_track(tle=DEFAULT_TLE, now=None, window_min=30, step_min=2, r_mp=None,
                drivers: Drivers | dict | None = None):
     """Orbit track; regime classification uses the typed ``Drivers``.
 
-    ``drivers`` may be a ``Drivers``, a dict (``Drivers.from_dict``),
-    or ``None`` (nominal defaults).  When ``r_mp`` is not given, the
+    ``drivers`` is normalized via ``normalize_drivers`` (``Drivers``,
+    mapping, or ``as_dict()`` object; ``None`` is nominal defaults).  When ``r_mp`` is not given, the
     magnetopause standoff is derived from the drivers
     (``dynamic_pressure_npa(n_cm3, v_kms)`` + ``subsolar_magnetopause_re``),
     so changing the drivers changes the regimes, instead of the
     parameter being silently ignored.
     """
     from solarwind.application.sim.sgp4_orbit import propagate_time_series
-    if drivers is None:
-        drivers = Drivers()
-    elif isinstance(drivers, dict):
-        drivers = Drivers.from_dict(drivers)
-    elif not isinstance(drivers, Drivers):
-        drivers = Drivers.from_dict(drivers.as_dict())
+    drivers = normalize_drivers(drivers)
     now = now or datetime.now(timezone.utc)
     if r_mp is None:
         p_dyn = dynamic_pressure_npa(drivers.n_cm3, drivers.v_kms)
@@ -280,19 +273,14 @@ def reference_orbits(now=None, r_mp=None, drivers=None):
         {"id":"l1","label":"L1 ~235 R_E","kind":"reference","radius_re":235.0,"points":ring(235.0)},
     )
 
-def build_scene(drivers=None, tle=DEFAULT_TLE, drivers_provider=None, **kw):
+def build_scene(drivers=None, tle=DEFAULT_TLE, drivers_provider: DriversProvider | None = None, **kw):
     if drivers is None:
         if drivers_provider is None:
             raise ValueError('drivers required: pass drivers= or drivers_provider= (callers fetch live drivers)')
         if not callable(drivers_provider):
             raise TypeError('drivers_provider must be callable')
         drivers = drivers_provider()
-    if isinstance(drivers, Drivers):
-        pass
-    elif hasattr(drivers, 'as_dict'):
-        drivers = Drivers.from_dict(drivers.as_dict())
-    else:
-        drivers = Drivers.from_dict(drivers)
+    drivers = normalize_drivers(drivers)
     now = kw.get("now") or datetime.now(timezone.utc)
     orbit_name = kw.get("orbit", kw.get("tle_preset", kw.get("orbit_preset", "vanguard")))
     if "orbit" in kw and "tle_preset" in kw and kw["orbit"] != kw["tle_preset"]:
@@ -313,9 +301,7 @@ def build_scene(drivers=None, tle=DEFAULT_TLE, drivers_provider=None, **kw):
         else:
             raise ValueError(f"{orbit_kind} window must be 24/72/120 h (1440/4320/7200 min), got {window_min!r}")
         window_min = int(window_hours * 60)  # stored as minutes for serialization
-        step_min = kw.get("step_min", None)
-        if step_min is None:
-            step_min = int(step_for_lunar_window(window_hours) * 60)
+        step_min = kw.get("step_min", int(step_for_lunar_window(window_hours) * 60))
         # tle arg ignored for lunar
         tle = None
     else:
@@ -325,28 +311,29 @@ def build_scene(drivers=None, tle=DEFAULT_TLE, drivers_provider=None, **kw):
             tle = TLE_PRESETS[tle]
         if orbit_kind == "tle" and ("tle_preset" in kw or "orbit" in kw or "orbit_preset" in kw):
             tle = tle_for_preset(orbit_name)
+        step_min = kw.get("step_min", step_for_window(window_min, orbit_name))
     p_dyn = dynamic_pressure_npa(drivers.n_cm3, drivers.v_kms)
     r_mp = subsolar_magnetopause_re(p_dyn, drivers.bz)
     grids = surface_grids(p_dyn, drivers.bz)
     moon_marker = None; libration_marker = None; orbit = None
     if orbit_kind in LONG_KINDS:
         orbit, _marker = _long_orbit_track(orbit_kind, now, window_hours,
-            step_min // 60 if step_min else step_for_lunar_window(window_hours), drivers, r_mp, preset_name=orbit_name)
+            step_min // 60, drivers, r_mp, preset_name=orbit_name)
         if orbit_kind == "lunar_transfer":
             moon_marker = _marker
         else:
             libration_marker = _marker
     n_lines = kw.get("n_lines", 8)
-    field_lines_list, field_line_meta_list = _field_lines_and_meta(drivers.as_dict(), n_lines=n_lines, p_dyn=p_dyn)
+    field_lines_list, field_line_meta_list = _field_lines_and_meta(drivers, n_lines=n_lines, p_dyn=p_dyn)
     return Scene(
         timestamp_utc=now, live=bool(drivers.live),
-        dst_nt=float(drivers.as_dict().get("dst_nt", 0.0) or 0.0),
+        dst_nt=float(drivers.dst_nt or 0.0),
         bz_gsm_nt=float(drivers.bz), drivers=drivers,
         p_dyn_npa=p_dyn, r_mp_re=r_mp,
         earth=earth_grid(), magnetopause=grids["magnetopause"], bow_shock=grids["bow_shock"],
         field_lines=tuple(field_lines_list), field_line_meta=tuple(field_line_meta_list),
         slice_xz=slice_plane("xz", p_dyn, drivers.bz), slice_xy=slice_plane("xy", p_dyn, drivers.bz), slice_yz=slice_yz(p_dyn, drivers.bz),
-        window_min=window_min, step_min=kw.get("step_min", step_for_window(window_min) if orbit_kind == "tle" else step_min),
+        window_min=window_min, step_min=step_min,
         tle_preset=orbit_name, orbit_kind=orbit_kind,
         supported_windows_min=preset["windows_min"],
         ephemeris_label=EPHEMERIS_LABELS[orbit_name],
@@ -361,7 +348,7 @@ def build_scene(drivers=None, tle=DEFAULT_TLE, drivers_provider=None, **kw):
         libration_point_gsm=(libration_marker if orbit_kind in ("libration_transfer", "halo", "l1_transfer", "l1_halo", "l2_halo", "eml1_halo") else None),
         is_schematic_trajectory=orbit_kind in ("libration_transfer", "halo", "l1_transfer", "l1_halo", "l2_halo", "eml1_halo"),
         orbit=tuple(orbit if orbit_kind in LONG_KINDS else orbit_track(tle=tle, now=now, window_min=window_min,
-                             step_min=kw.get("step_min", step_for_window(window_min, orbit_name)),
+                             step_min=step_min,
                              drivers=drivers)),
     )
 

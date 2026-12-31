@@ -15,6 +15,7 @@ dicts/lists of floats, so the web endpoint can return them directly.
 import math
 
 from solarwind.domain.models.fields import dynamic_pressure_npa, subsolar_magnetopause_re
+from solarwind.domain.types import normalize_drivers
 from solarwind.domain.models.external import (
     shue_magnetopause_radius, bow_shock_radius, bow_shock_subsolar_re,
     is_inside_magnetopause, is_inside_bow_shock, total_field,
@@ -249,14 +250,11 @@ def build_cross_section(plane="xz", drivers=None, p_dyn=None, bz_nt=None,
                        imf=None, dst_nt=0.0, n_lines=8, n_points=72, libration_point_gsm=None):
     """Full JSON-serialisable cross-section dict for one plane."""
     _validate_plane(plane)
-    if drivers is not None and hasattr(drivers, "as_dict"):
-        drivers = drivers.as_dict()
-    if drivers is None:
-        drivers = {"n_cm3": 5.0, "v_kms": 400.0, "bx": 0.0, "by": 0.0, "bz": 0.0}
-    p_dyn = float(p_dyn if p_dyn is not None else dynamic_pressure_npa(drivers["n_cm3"], drivers["v_kms"]))
-    bz_nt = float(bz_nt if bz_nt is not None else drivers["bz"])
+    drivers = normalize_drivers(drivers)
+    p_dyn = float(p_dyn if p_dyn is not None else dynamic_pressure_npa(drivers.n_cm3, drivers.v_kms))
+    bz_nt = float(bz_nt if bz_nt is not None else drivers.bz)
     _validate_drivers(p_dyn, bz_nt)
-    imf = tuple(imf if imf is not None else (drivers.get("bx", 0.0), drivers.get("by", 0.0), bz_nt))
+    imf = tuple(imf if imf is not None else (drivers.bx, drivers.by, bz_nt))
     sheet, neutral = plasma_sheet(plane)
     return {
         "plane": plane,
