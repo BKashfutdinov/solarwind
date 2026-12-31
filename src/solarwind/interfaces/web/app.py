@@ -9,7 +9,7 @@ from datetime import datetime as _dt
 
 from fastapi import FastAPI, Query, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse
-from solarwind.application.scene_builder import build_scene, WINDOW_MINUTES, LUNAR_WINDOW_HOURS, ORBIT_PRESETS, orbit_kind_for_preset, orbit_preset, supported_windows_min
+from solarwind.application.scene_builder import build_scene, WINDOW_MINUTES, LUNAR_WINDOW_HOURS, LONG_KINDS, ORBIT_PRESETS, orbit_kind_for_preset, orbit_preset, supported_windows_min
 from solarwind.infrastructure.ingest.drivers import fetch_drivers
 from solarwind.interfaces.web.schemas import serialize_scene
 from solarwind.infrastructure.viz.plot3d import build_figure_html, _build_figure_from_scene
@@ -172,7 +172,7 @@ def _cockpit_html(scene):
     now_p = orb[now_idx] if orb else {}
     initial_time = _fmt_timestamp_utc(now_p.get("time", scene.get("timestamp_utc", "")))
     ephemeris_label = html.escape(str(scene.get("ephemeris_label") or scene.get("tle_preset") or "TLE"))
-    tle_disabled = " disabled" if scene.get("orbit_kind") == "lunar_transfer" else ""
+    tle_disabled = " disabled" if scene.get("orbit_kind") in LONG_KINDS else ""
     tle_hint = '<span id="tle-hint">SGP4 not used for TLI</span>' if scene.get("orbit_kind") == "lunar_transfer" else ('<span id="tle-hint">Schematic/modelled — not SGP4/SPICE</span>' if scene.get("orbit_kind") in ("libration_transfer","halo","l1_transfer","l1_halo","l2_halo","eml1_halo") else "")
     def _esc(v):
         return html.escape(str(v))
@@ -375,14 +375,16 @@ document.querySelectorAll('[data-layer]').forEach(cb=>cb.addEventListener('chang
  const match=(n)=>cb.dataset.layer==='field_line'?/field lines/i.test(n):cb.dataset.layer==='orbit'?n.startsWith('orbit'):cb.dataset.layer==='dipole'?n==='dipole_axis':n===cb.dataset.layer;
  const idxs=g.data.map((t,i)=>match(t.name)?i:-1).filter(i=>i>=0);
  if(idxs.length) Plotly.restyle(g,{{visible:cb.checked}},idxs);}}));
+const LONG_ORBITS=['lunar_transfer','libration_transfer','halo','l1_transfer','l1_halo','l2_halo','eml1_halo'];
 function syncControlsFromResponse(d){{const preset=d.tle_preset||'vanguard'; const kind=d.orbit_kind||(preset==='lunar_transfer'?'lunar_transfer':'tle');
+ const isLong=LONG_ORBITS.includes(kind)||LONG_ORBITS.includes(preset);
  const osel=document.getElementById('orbit-selector'); if(osel && [...osel.options].some(o=>o.value===preset)) osel.value=preset;
  const wsel=document.getElementById('window-selector');
- if(wsel && d.window_min!==undefined && d.window_min!==null){{ const want=String(d.window_min);
-   const opts=[...wsel.options]; const idx=opts.findIndex(o=>o.value===want && ((kind==='lunar_transfer' && o.dataset.kind==='lunar') || (kind!=='lunar_transfer' && o.dataset.kind==='tle')));
+ if(wsel && d.window_min!==undefined && d.window_min!==null){{ const want=String(isLong && [24,72,120].includes(Number(d.window_min)) ? Number(d.window_min)*60 : d.window_min);
+   const opts=[...wsel.options]; const idx=opts.findIndex(o=>o.value===want && ((isLong && o.dataset.kind==='lunar') || (!isLong && o.dataset.kind==='tle')));
    if(idx>=0) wsel.selectedIndex=idx; }}
- const sc=document.getElementById('scale-switch'); if(sc) sc.value=d.scale||((kind==='halo'||kind==='libration_transfer')?'l1':kind==='lunar_transfer'?'lunar':'auto');
- const tc=document.getElementById('tle-control'); if(tc) tc.disabled=(kind==='lunar_transfer');
+ const sc=document.getElementById('scale-switch'); if(sc) sc.value=d.scale||((preset==='halo'||preset==='libration_transfer'||preset==='l1_halo'||preset==='l1_transfer'||preset==='l2_halo'||kind==='halo'||kind==='libration_transfer'||kind==='l1_transfer'||kind==='l2_halo')?'l1':(preset==='eml1_halo'||kind==='eml1_halo'||kind==='lunar_transfer')?'lunar':'auto');
+ const tc=document.getElementById('tle-control'); if(tc) tc.disabled=isLong;
  const eo=document.getElementById('ephemeris-option'); if(eo) eo.textContent=d.ephemeris_label||preset||'TLE';}}
 async function rebuildFigure(params){{try{{const fr=await fetch('/api/figure?' +params); if(!fr.ok) throw new Error('HTTP '+fr.status); const f=await fr.json();
  const wrap=document.getElementById('scene-wrap'); if(!wrap) return;
@@ -405,12 +407,12 @@ async function refetch(params){{try{{const resp=await fetch('/api/scene?' +param
 document.getElementById('btn-refresh').addEventListener('click',()=>refetch(currentParams()));
 function currentParams(){{const sel=document.getElementById('orbit-selector'); const preset=sel?sel.value:(scene.tle_preset||'vanguard');
  const wsel=document.getElementById('window-selector'); let w=wsel?wsel.value:String(scene.window_min||30);
- if(preset==='lunar_transfer' && !['1440','4320','7200'].includes(w)) w='1440';
- if(preset!=='lunar_transfer' && ['1440','4320','7200'].includes(w)) w='30';
+ if(LONG_ORBITS.includes(preset) && !['1440','4320','7200'].includes(w)) w='1440';
+ if(!LONG_ORBITS.includes(preset) && ['1440','4320','7200'].includes(w)) w='30';
  const sc=document.getElementById('scale-switch'); const sa=document.getElementById('show_all_orbits'); const q='tle_preset='+encodeURIComponent(preset)+'&window_minutes='+w; return (sc? q+'&scale='+encodeURIComponent(sc.value) : q) + (sa&&sa.checked?'&show_all_orbits=true':'');}}
 function syncWindowForOrbit(){{const sel=document.getElementById('orbit-selector'); const preset=sel?sel.value:(scene.tle_preset||'vanguard');
  const wsel=document.getElementById('window-selector');
- if(['lunar_transfer','libration_transfer','halo','l1_halo','l1_transfer','l2_halo','eml1_halo'].includes(preset)){{ if(wsel && !['1440','4320','7200'].includes(wsel.value)) wsel.value='1440'; }}
+ if(LONG_ORBITS.includes(preset)){{ if(wsel && !['1440','4320','7200'].includes(wsel.value)) wsel.value='1440'; }}
  else {{ if(wsel && ['1440','4320','7200'].includes(wsel.value)) wsel.value='30'; }}
  const scale=document.getElementById('scale-switch'); if(scale) scale.value=(preset==='halo'||preset==='libration_transfer'||preset==='l1_halo'||preset==='l1_transfer'||preset==='l2_halo')?'l1':preset==='eml1_halo'?'lunar':preset==='lunar_transfer'?'lunar':'auto';}}
 document.getElementById('orbit-selector').addEventListener('change',()=>{{syncWindowForOrbit(); refetch(currentParams());}});
@@ -423,7 +425,7 @@ function resizePlot(){{const g=gd(); if(g&&window.Plotly&&window.Plotly.Plots) w
 update(idx);
 (function initFromSearch(){{const q=new URLSearchParams(location.search); if(!q.has('orbit') && !q.has('tle_preset') && !q.has('window_minutes') && !q.has('window_min') && !q.has('window_hours') && !q.has('scale')) return;
  const preset=q.get('orbit')||q.get('tle_preset')||'vanguard'; let wm=q.get('window_minutes')||q.get('window_min'); if(q.get('window_hours')) wm=String(Number(q.get('window_hours'))*60);
- if(!wm) wm=preset==='lunar_transfer'?'1440':'30'; const sc=q.get('scale'); refetch('tle_preset='+encodeURIComponent(preset)+'&window_minutes='+encodeURIComponent(wm)+(sc?'&scale='+encodeURIComponent(sc):''));}})();
+ if(!wm) wm=LONG_ORBITS.includes(preset)?'1440':'30'; const sc=q.get('scale'); refetch('tle_preset='+encodeURIComponent(preset)+'&window_minutes='+encodeURIComponent(wm)+(sc?'&scale='+encodeURIComponent(sc):''));}})();
 </script></body></html>"""
 @app.get("/", response_class=HTMLResponse)
 def index(tle_preset: str | None = Query(None), orbit: str | None = Query(None),
