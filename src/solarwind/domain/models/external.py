@@ -42,6 +42,7 @@ Boundaries (Shue & Ness 1998 shape, Fairfield 1971 subsolar scaling):
 import math
 from dataclasses import dataclass
 
+from solarwind.domain.types import Contour, Slice
 from solarwind.domain.models.fields import (
     igrf_field,
     dynamic_pressure_npa,
@@ -407,3 +408,45 @@ def trace_field_line(seed, imf=(0.0, 0.0, 0.0), p_dyn=0.0, dst_nt=0.0,
             pts.append(q); p = q
         return pts
     return list(reversed(walk(-1))) + [tuple(float(v) for v in seed)] + walk(1)
+
+
+def build_slice(plane, p_dyn, bz_nt, n=72):
+    """Single assembly for typed ``Slice`` (all planes incl. yz).
+
+    Uses polar_contour_points for xz/xy and terminator_contour_points
+    for yz; validates plane once. Changing Slice/contour format
+    touches only this function (plus the Contour/Slice definitions).
+    """
+    if plane not in ("xz", "xy", "yz"):
+        raise ValueError(f"plane must be one of ('xz', 'xy', 'yz'), got {plane!r}")
+    _validate_p_dyn_bz(p_dyn, bz_nt)
+    if n < 8:
+        raise ValueError("n must be >= 8")
+    fn = terminator_contour_points if plane == "yz" else polar_contour_points
+    return Slice(
+        magnetopause=Contour(*fn("magnetopause", p_dyn, bz_nt, n=n)),
+        bow_shock=Contour(*fn("bow_shock", p_dyn, bz_nt, n=n)),
+        earth=Contour(*fn("earth", p_dyn, bz_nt, n=n)),
+        p_dyn_npa=p_dyn, bz_gsm_nt=bz_nt,
+    )
+
+def slice_contours_dict(plane, p_dyn, bz_nt, n=72):
+    """JSON-dict form of the same assembly (single source).
+
+    Axis naming is the only difference from ``build_slice``: xz->z,
+    xy->y, yz->(y,z). Values are rounded to 4dp as before.
+    """
+    if plane not in ("xz", "xy", "yz"):
+        raise ValueError(f"plane must be one of ('xz', 'xy', 'yz'), got {plane!r}")
+    _validate_p_dyn_bz(p_dyn, bz_nt)
+    if n < 8:
+        raise ValueError("n must be >= 8")
+    fn = terminator_contour_points if plane == "yz" else polar_contour_points
+    if plane == "yz":
+        return {kind: {"y": [round(v, 4) for v in t1], "z": [round(v, 4) for v in t2]}
+                for kind in ("earth", "magnetopause", "bow_shock")
+                for t1, t2 in [fn(kind, p_dyn, bz_nt, n=n)]}
+    axis = "z" if plane == "xz" else "y"
+    return {kind: {"x": [round(v, 4) for v in t1], axis: [round(v, 4) for v in t2]}
+            for kind in ("earth", "magnetopause", "bow_shock")
+            for t1, t2 in [fn(kind, p_dyn, bz_nt, n=n)]}

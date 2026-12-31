@@ -28,7 +28,7 @@ import numpy as np
 from solarwind.domain.models.fields import dynamic_pressure_npa, subsolar_magnetopause_re
 from solarwind.domain.models.external import (
     magnetopause_surface, bow_shock_surface, total_field, ExternalFieldParams,
-    polar_contour_points, terminator_contour_points, trace_field_line,
+    build_slice, trace_field_line,
 )
 from solarwind.domain.types import Drivers, DriversProvider, normalize_drivers, FieldLineMeta, OrbitPointView, Contour, Slice, Scene
 
@@ -169,19 +169,10 @@ def orbit_track(tle=DEFAULT_TLE, now=None, window_min=30, step_min=2, r_mp=None,
     return out
 
 def slice_plane(plane, p_dyn, bz_nt, n=72):
-    """Typed contours in ``plane`` ("xz" or "xy"; other axis = 0).
-
-    Delegates to the shared ``polar_contour_points`` in
-    ``domain.models.external`` (theta from +X); only the serialised
-    axis name differs ("z" vs "y", decided in
-    ``schemas.serialize_scene``), so there is no separate per-plane logic.
-    """
+    """Typed Slice for ``plane``; single assembly in ``domain.models.external.build_slice``."""
     if plane not in ("xz", "xy"):
         raise ValueError(f"plane must be one of ('xz', 'xy'), got {plane!r}")
-    return Slice(magnetopause=Contour(*polar_contour_points("magnetopause", p_dyn, bz_nt, n=n)),
-            bow_shock=Contour(*polar_contour_points("bow_shock", p_dyn, bz_nt, n=n)),
-            earth=Contour(*polar_contour_points("earth", p_dyn, bz_nt, n=n)),
-            p_dyn_npa=p_dyn, bz_gsm_nt=bz_nt)
+    return build_slice(plane, p_dyn, bz_nt, n=n)
 
 
 def slice_xz(p_dyn, bz_nt, n=72):
@@ -193,17 +184,8 @@ def slice_xy(p_dyn, bz_nt, n=72):
     return slice_plane("xy", p_dyn, bz_nt, n=n)
 
 def slice_yz(p_dyn, bz_nt, n=72):
-    """Y-Z terminator plane (X=0): contours in rho = sqrt(Y^2+Z^2).
-
-    Delegates to the shared ``terminator_contour_points`` in
-    ``domain.models.external``: the Shue surface at theta=pi/2
-    plotted as a circle of radius ``fn(pi/2)`` in (y, z) —
-    i.e. ``Contour(x=y, second=z)``.
-    """
-    return Slice(magnetopause=Contour(*terminator_contour_points("magnetopause", p_dyn, bz_nt, n=n)),
-                 bow_shock=Contour(*terminator_contour_points("bow_shock", p_dyn, bz_nt, n=n)),
-                 earth=Contour(*terminator_contour_points("earth", p_dyn, bz_nt, n=n)),
-                 p_dyn_npa=p_dyn, bz_gsm_nt=bz_nt)
+    """Y-Z terminator Slice; delegates to ``build_slice("yz", ...)``."""
+    return build_slice("yz", p_dyn, bz_nt, n=n)
 
 
 def yz_regime(y, z, p_dyn, bz_nt):
