@@ -64,7 +64,7 @@ def cmd_plot3d(args):
             json.dump(scene, f, indent=2, default=str)
         print(f"saved {args.out}")
     else:
-        fig = build_figure(drivers=fetch_drivers())
+        fig = build_figure(drivers=fetch_drivers(), serializer=serialize_scene)
         html = fig.to_html(full_html=True, include_plotlyjs="cdn")
         with open(args.out, "w", encoding="utf-8") as f:
             f.write(html)
