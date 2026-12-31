@@ -31,6 +31,7 @@ import math
 
 from solarwind.domain.coords.gsm import RE_KM, magnitude
 from solarwind.domain.models.fields import dynamic_pressure_npa
+from solarwind.domain.types import normalize_drivers
 
 __all__ = ["L1_X_RE", "HALO_RADIUS_RE", "LocalEnvironment",
            "local_environment", "environment_along_trajectory"]
@@ -95,19 +96,16 @@ def local_environment(gsm_re, drivers, r_mp):
 
     ``drivers`` may be a ``Drivers`` dataclass or a dict.
     """
-    if hasattr(drivers, "as_dict"):
-        d = drivers.as_dict()
-    else:
-        d = dict(drivers)
-    n, v, bz = float(d.get("n_cm3", 5.0)), float(d.get("v_kms", 400.0)), float(d.get("bz", 0.0))
+    d = normalize_drivers(drivers)
+    n, v, bz = d.n_cm3, d.v_kms, d.bz
     x, y, z = float(gsm_re[0]), float(gsm_re[1]), float(gsm_re[2])
     regime = regime_for_gsm(x, y, z, float(r_mp))
     p_dyn = dynamic_pressure_npa(n, v) if n and v else None
     if regime == "libration_halo":
         return LocalEnvironment(
-            regime, "L1_live" if d.get("live") else "L1_fallback",
+            regime, "L1_live" if d.live else "L1_fallback",
             _lag_min(x, v), n, v, p_dyn, bz,
-            "Near L1: L1 reference values (live" + ("" if d.get("live") else " fallback") + "); lag from L1 advection.")
+            "Near L1: L1 reference values (live" + ("" if d.live else " fallback") + "); lag from L1 advection.")
     if regime == "solar_wind":
         return LocalEnvironment(
             regime, "advected_L1", _lag_min(x, v), n, v, p_dyn, bz,
