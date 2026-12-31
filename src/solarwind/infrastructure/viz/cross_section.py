@@ -16,8 +16,9 @@ import math
 
 from solarwind.domain.models.fields import dynamic_pressure_npa, subsolar_magnetopause_re
 from solarwind.domain.models.external import (
-    shue_magnetopause_radius, bow_shock_radius, bow_shock_subsolar_re,
-    is_inside_magnetopause, is_inside_bow_shock, total_field,
+    shue_magnetopause_radius, bow_shock_subsolar_re,
+    is_inside_magnetopause, is_inside_bow_shock,
+    polar_contour_points, terminator_contour_points, trace_field_line,
 )
 
 PLANES = ("xz", "xy", "yz")
@@ -41,37 +42,6 @@ def _validate_drivers(p_dyn, bz_nt):
         raise ValueError(f"bz_nt must be within +/-200 nT, got {bz_nt!r}")
 
 
-def _radius_fn(kind, p_dyn, bz_nt):
-    """Radius-vs-angle function for one boundary kind."""
-    if kind == "earth":
-        return lambda _a: 1.0
-    if kind == "magnetopause":
-        return lambda a: shue_magnetopause_radius(a, p_dyn, bz_nt)
-    if kind == "bow_shock":
-        return lambda a: bow_shock_radius(a, p_dyn, bz_nt)
-    raise ValueError(f"unknown contour kind {kind!r}")
-
-
-def _contour_points(plane, fn, n=72):
-    """JSON contour points for ``plane`` from a radius fn.
-
-    Single source for every contour: ``xz``/``xy`` use
-    ``(r*cos(theta), r*sin(theta))`` (theta from +X, subsolar point
-    at theta=0); ``yz`` is the X=0 terminator, a circle of radius
-    ``fn(pi/2)`` in ``(y, z)``.
-    """
-    if n < 8:
-        raise ValueError("n must be >= 8")
-    th = [2.0 * math.pi * i / n for i in range(n)]
-    if plane == "yz":
-        r = fn(math.pi / 2)
-        return {"y": [round(r * math.cos(a), 4) for a in th],
-                "z": [round(r * math.sin(a), 4) for a in th]}
-    axis = "z" if plane == "xz" else "y"
-    return {"x": [round(fn(a) * math.cos(a), 4) for a in th],
-            axis: [round(fn(a) * math.sin(a), 4) for a in th]}
-
-
 def _slice_contours(plane, p_dyn, bz_nt, n=72):
     """All boundary contours for ``plane`` (earth/magnetopause/bow_shock).
 
@@ -81,8 +51,16 @@ def _slice_contours(plane, p_dyn, bz_nt, n=72):
     """
     _validate_plane(plane)
     _validate_drivers(p_dyn, bz_nt)
-    return {kind: _contour_points(plane, _radius_fn(kind, p_dyn, bz_nt), n=n)
-            for kind in ("earth", "magnetopause", "bow_shock")}
+    if plane == "yz":
+        return {kind: {"y": [round(v, 4) for v in t1],
+                       "z": [round(v, 4) for v in t2]}
+                for kind in ("earth", "magnetopause", "bow_shock")
+                for t1, t2 in [terminator_contour_points(kind, p_dyn, bz_nt, n=n)]}
+    axis = "z" if plane == "xz" else "y"
+    return {kind: {"x": [round(v, 4) for v in t1],
+                   axis: [round(v, 4) for v in t2]}
+            for kind in ("earth", "magnetopause", "bow_shock")
+            for t1, t2 in [polar_contour_points(kind, p_dyn, bz_nt, n=n)]}
 
 
 def slice_plane(plane, p_dyn, bz_nt, n=72):
@@ -100,11 +78,16 @@ def contour(plane, p_dyn, bz_nt, n=72, kind="magnetopause"):
 
     Returns ``{"x": [...], "<axis>": [...]}`` where axis is ``z`` for
     xz and ``y`` for xy; for ``yz`` returns ``{"y": [...], "z": [...]}``.
-    Delegates to the single ``_contour_points`` helper.
+    Delegates to the shared ``polar_contour_points`` / ``terminator_contour_points`` helpers.
     """
     _validate_plane(plane)
     _validate_drivers(p_dyn, bz_nt)
-    return _contour_points(plane, _radius_fn(kind, p_dyn, bz_nt), n=n)
+    if plane == "yz":
+        t1, t2 = terminator_contour_points(kind, p_dyn, bz_nt, n=n)
+        return {"y": [round(v, 4) for v in t1], "z": [round(v, 4) for v in t2]}
+    axis = "z" if plane == "xz" else "y"
+    t1, t2 = polar_contour_points(kind, p_dyn, bz_nt, n=n)
+    return {"x": [round(v, 4) for v in t1], axis: [round(v, 4) for v in t2]}
 
 
 def radiation_belts(plane, n=72):
@@ -200,25 +183,11 @@ def regime_polygons(plane, p_dyn, bz_nt, n=72):
 
 
 def _trace_in_plane(plane, seed, imf, p_dyn, dst_nt, step=0.3, max_steps=120):
-    """RK2/Euler trace along +/-B constrained to the plane (other coord 0)."""
-    def direction(p):
-        b = total_field(p[0], p[1], p[2], imf=imf, p_dyn=p_dyn, dst_nt=dst_nt)
-        n = math.sqrt(sum(c * c for c in b))
-        return None if n < 1e-9 else tuple(c / n for c in b)
-    def walk(sign):
-        pts, p = [], tuple(float(v) for v in seed)
-        for _ in range(max_steps):
-            d = direction(p)
-            if d is None:
-                break
-            q = tuple(p[i] + sign * step * d[i] for i in range(3))
-            if math.sqrt(sum(c * c for c in q)) < 1.05 or math.sqrt(sum(c * c for c in q)) > 35.0:
-                break
-            # Re-project onto plane (other coordinate exactly 0).
-            q = (q[0], q[1], 0.0) if plane == "xy" else (q[0], 0.0, q[2])
-            pts.append(q); p = q
-        return pts
-    return list(reversed(walk(-1))) + [tuple(float(v) for v in seed)] + walk(1)
+    """In-plane trace via shared ``trace_field_line`` (re-projecting
+    the other coordinate to exactly 0)."""
+    project = (lambda q: (q[0], q[1], 0.0)) if plane == "xy" else (lambda q: (q[0], 0.0, q[2]))
+    return trace_field_line(seed, imf=imf, p_dyn=p_dyn, dst_nt=dst_nt,
+                            step=step, max_steps=max_steps, project=project)
 
 
 def field_lines_2d(plane, imf=(0.0, 0.0, 0.0), p_dyn=2.0, dst_nt=0.0, n_lines=8, **kw):

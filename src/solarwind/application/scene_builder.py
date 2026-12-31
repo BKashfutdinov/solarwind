@@ -28,6 +28,7 @@ import numpy as np
 from solarwind.domain.models.fields import dynamic_pressure_npa, subsolar_magnetopause_re
 from solarwind.domain.models.external import (
     magnetopause_surface, bow_shock_surface, total_field, ExternalFieldParams,
+    polar_contour_points, terminator_contour_points, trace_field_line,
 )
 from solarwind.domain.types import Drivers, FieldLineMeta, OrbitPointView, Contour, Slice, Scene
 
@@ -60,21 +61,11 @@ def surface_grids(p_dyn, bz, n_theta=25, n_phi=36):
     return {"magnetopause": (mx, my, mz), "bow_shock": (bx, by, bz_)}
 
 def _trace_one(params, seed, step=0.3, max_steps=160, r_min=1.05, r_max=35.0):
-    """RK2 trace along +/-B from seed; returns list of points."""
-    def direction(p):
-        b = total_field(p[0], p[1], p[2], imf=params.imf, p_dyn=params.p_dyn, dst_nt=params.dst_nt)
-        n = math.sqrt(sum(c*c for c in b))
-        return None if n < 1e-9 else tuple(c/n for c in b)
-    def walk(sign):
-        pts, p = [], tuple(float(v) for v in seed)
-        for _ in range(max_steps):
-            d = direction(p)
-            if d is None: break
-            q = tuple(p[i] + sign*step*d[i] for i in range(3))
-            if math.sqrt(sum(c*c for c in q)) < r_min or math.sqrt(sum(c*c for c in q)) > r_max: break
-            pts.append(q); p = q
-        return pts
-    return list(reversed(walk(-1))) + [tuple(float(v) for v in seed)] + walk(1)
+    """Thin wrapper over shared ``trace_field_line`` (ExternalFieldParams)."""
+    return trace_field_line(seed, imf=params.imf, p_dyn=params.p_dyn,
+                             dst_nt=params.dst_nt, step=step,
+                             max_steps=max_steps, r_min=r_min, r_max=r_max)
+
 
 def _field_lines_and_meta(drivers, n_lines=8, p_dyn=None, **kw):
     """Single trace: return (lines, meta) computed in one pass.
@@ -187,22 +178,18 @@ def orbit_track(tle=DEFAULT_TLE, now=None, window_min=30, step_min=2, r_mp=None,
 def slice_plane(plane, p_dyn, bz_nt, n=72):
     """Typed contours in ``plane`` ("xz" or "xy"; other axis = 0).
 
-    Both planes use the same radius-vs-angle Shue/Fairfield
-    contours (theta from +X, second coordinate = r*sin(theta));
-    only the serialised axis name differs ("z" vs "y", decided
-    in ``schemas.serialize_scene``), so there is no separate
-    per-plane logic to keep apart.
+    Delegates to the shared ``polar_contour_points`` in
+    ``domain.models.external`` (theta from +X); only the serialised
+    axis name differs ("z" vs "y", decided in
+    ``schemas.serialize_scene``), so there is no separate per-plane logic.
     """
     if plane not in ("xz", "xy"):
         raise ValueError(f"plane must be one of ('xz', 'xy'), got {plane!r}")
-    from solarwind.domain.models.external import shue_magnetopause_radius, bow_shock_radius
-    th = [2*math.pi*i/n for i in range(n)]
-    def contour(fn):
-        return Contour(x=tuple(fn(a)*math.cos(a) for a in th), second=tuple(fn(a)*math.sin(a) for a in th))
-    return Slice(magnetopause=contour(lambda a: shue_magnetopause_radius(a, p_dyn, bz_nt)),
-            bow_shock=contour(lambda a: bow_shock_radius(a, p_dyn, bz_nt)),
-            earth=Contour(x=tuple(math.cos(a) for a in th), second=tuple(math.sin(a) for a in th)),
+    return Slice(magnetopause=Contour(*polar_contour_points("magnetopause", p_dyn, bz_nt, n=n)),
+            bow_shock=Contour(*polar_contour_points("bow_shock", p_dyn, bz_nt, n=n)),
+            earth=Contour(*polar_contour_points("earth", p_dyn, bz_nt, n=n)),
             p_dyn_npa=p_dyn, bz_gsm_nt=bz_nt)
+
 
 def slice_xz(p_dyn, bz_nt, n=72):
     """Thin wrapper: ``slice_plane("xz", ...)``."""
@@ -215,23 +202,16 @@ def slice_xy(p_dyn, bz_nt, n=72):
 def slice_yz(p_dyn, bz_nt, n=72):
     """Y-Z terminator plane (X=0): contours in rho = sqrt(Y^2+Z^2).
 
-    The Shue surface at theta=pi/2 (X=0) has radius
-    R(pi/2) = R_sub*(1+A); plotted as a circle of that radius in
-    (y, z) — i.e. Contour(x=y, second=z). The terminator is the
-    X=0 great circle, so a point is inside the magnetosphere when
-    rho < R(pi/2) and inside the tail/sheath when rho < 1.35*R(pi/2)
-    (bow-shock flare), else solar wind.
+    Delegates to the shared ``terminator_contour_points`` in
+    ``domain.models.external``: the Shue surface at theta=pi/2
+    plotted as a circle of radius ``fn(pi/2)`` in (y, z) —
+    i.e. ``Contour(x=y, second=z)``.
     """
-    from solarwind.domain.models.external import shue_magnetopause_radius, bow_shock_radius
-    mp_r = shue_magnetopause_radius(math.pi / 2, p_dyn, bz_nt)
-    bs_r = bow_shock_radius(math.pi / 2, p_dyn, bz_nt)
-    th = [2*math.pi*i/n for i in range(n)]
-    return Slice(magnetopause=Contour(x=tuple(mp_r*math.cos(a) for a in th),
-                                     second=tuple(mp_r*math.sin(a) for a in th)),
-                 bow_shock=Contour(x=tuple(bs_r*math.cos(a) for a in th),
-                                   second=tuple(bs_r*math.sin(a) for a in th)),
-                 earth=Contour(x=tuple(math.cos(a) for a in th), second=tuple(math.sin(a) for a in th)),
+    return Slice(magnetopause=Contour(*terminator_contour_points("magnetopause", p_dyn, bz_nt, n=n)),
+                 bow_shock=Contour(*terminator_contour_points("bow_shock", p_dyn, bz_nt, n=n)),
+                 earth=Contour(*terminator_contour_points("earth", p_dyn, bz_nt, n=n)),
                  p_dyn_npa=p_dyn, bz_gsm_nt=bz_nt)
+
 
 def yz_regime(y, z, p_dyn, bz_nt):
     """Regime of a Y-Z (X=0) point from rho = sqrt(Y^2+Z^2) vs current R_mp."""

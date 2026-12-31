@@ -328,3 +328,82 @@ def field_from_pressure(n_cm3, v_kms, imf, dst_nt, position, year=2020.0):
     p_dyn = dynamic_pressure_npa(n_cm3, v_kms)
     return total_field(position[0], position[1], position[2],
                       imf=imf, p_dyn=p_dyn, dst_nt=dst_nt, year=year)
+
+
+# --- Shared polar-slice / field-line helpers ------------------------------
+# Single source for the ``(r*cos a, r*sin a)`` boundary contours and the
+# RK2/Euler field-line trace used by both ``application/scene_builder``
+# (typed ``Slice`` contours) and ``infrastructure/viz/cross_section``
+# (JSON dicts).  Keeping the theta convention, validation and trace loop
+# here prevents the two callers drifting apart.
+
+def _validate_p_dyn_bz(p_dyn, bz_nt):
+    """Shared driver validation for boundary contours (mirrors the
+    ``_validate_boundary_inputs`` rules used by the radius functions)."""
+    _validate_boundary_inputs(p_dyn, bz_nt)
+
+
+def _boundary_radius_fn(kind, p_dyn, bz_nt):
+    """Radius-vs-angle function for one boundary kind (``earth`` is 1)."""
+    if kind == "earth":
+        return lambda _a: 1.0
+    if kind == "magnetopause":
+        return lambda a: shue_magnetopause_radius(a, p_dyn, bz_nt)
+    if kind == "bow_shock":
+        return lambda a: bow_shock_radius(a, p_dyn, bz_nt)
+    raise ValueError(f"unknown contour kind {kind!r}")
+
+
+def polar_contour_points(kind, p_dyn, bz_nt, n=72):
+    """``(r*cos a, r*sin a)`` pairs for a boundary kind, ``a`` in ``[0, 2pi)``.
+
+    ``n`` must be >= 8.  Returns ``(first, second)`` tuples; callers
+    name the axes (``x``/``z``, ``x``/``y`` or ``y``/``z``).
+    """
+    _validate_p_dyn_bz(p_dyn, bz_nt)
+    if n < 8:
+        raise ValueError("n must be >= 8")
+    fn = _boundary_radius_fn(kind, p_dyn, bz_nt)
+    th = [2.0 * math.pi * i / n for i in range(n)]
+    return (tuple(fn(a) * math.cos(a) for a in th),
+            tuple(fn(a) * math.sin(a) for a in th))
+
+
+def terminator_contour_points(kind, p_dyn, bz_nt, n=72):
+    """X=0 (theta=pi/2) circle of radius ``fn(pi/2)`` in ``(y, z)``."""
+    _validate_p_dyn_bz(p_dyn, bz_nt)
+    if n < 8:
+        raise ValueError("n must be >= 8")
+    r = _boundary_radius_fn(kind, p_dyn, bz_nt)(math.pi / 2)
+    th = [2.0 * math.pi * i / n for i in range(n)]
+    return (tuple(r * math.cos(a) for a in th),
+            tuple(r * math.sin(a) for a in th))
+
+
+def trace_field_line(seed, imf=(0.0, 0.0, 0.0), p_dyn=0.0, dst_nt=0.0,
+                     step=0.3, max_steps=160, r_min=1.05, r_max=35.0,
+                     project=None):
+    """RK2/Euler trace along +/-B from ``seed``; returns points from the
+    ``-`` branch (reversed) through the seed to the ``+`` branch.
+
+    ``project`` (optional) re-projects each stepped point, e.g. onto a
+    plane by zeroing the other coordinate.
+    """
+    def direction(p):
+        b = total_field(p[0], p[1], p[2], imf=imf, p_dyn=p_dyn, dst_nt=dst_nt)
+        n = math.sqrt(sum(c * c for c in b))
+        return None if n < 1e-9 else tuple(c / n for c in b)
+    def walk(sign):
+        pts, p = [], tuple(float(v) for v in seed)
+        for _ in range(max_steps):
+            d = direction(p)
+            if d is None:
+                break
+            q = tuple(p[i] + sign * step * d[i] for i in range(3))
+            if math.sqrt(sum(c * c for c in q)) < r_min or math.sqrt(sum(c * c for c in q)) > r_max:
+                break
+            if project is not None:
+                q = project(q)
+            pts.append(q); p = q
+        return pts
+    return list(reversed(walk(-1))) + [tuple(float(v) for v in seed)] + walk(1)
