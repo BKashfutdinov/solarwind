@@ -21,16 +21,11 @@ Both return lists of ``OrbitPoint`` (same shape as ``sgp4_orbit`` /
 import math
 from datetime import timedelta
 
-from solarwind.domain.coords.gsm import classify_orbit_point
+from solarwind.domain.coords.gsm import classify_orbit_point, libration_point_gsm, SUN_EARTH_L1_RE, SUN_EARTH_L2_RE, EARTH_MOON_L1_RE, EARTH_MOON_L2_RE, MOON_RE
 from solarwind.domain.coords.time_frames import _as_utc
 from solarwind.domain.types import OrbitPoint
 from solarwind.application.sim.lunar_transfer import _state
 
-SUN_EARTH_L1_RE = 235.0
-SUN_EARTH_L2_RE = -235.0
-EARTH_MOON_L1_RE = 51.2
-EARTH_MOON_L2_RE = 69.3
-MOON_RE = 60.3
 DEFAULT_PERIGEE_RE = 1.066
 DEFAULT_DURATION_DAYS = 4.0
 DEFAULT_HALO_AXES_RE = (12.0, 15.0, 8.0)  # Ax, Ay, Az
@@ -38,30 +33,6 @@ DEFAULT_HALO_PERIOD_DAYS = 180.0
 
 _SYSTEMS = ("sun_earth", "earth_moon")
 _POINTS = ("L1", "L2")
-
-
-def libration_point_gsm(system="sun_earth", point="L1", distance_re=None):
-    """GSM (x, y, z) in R_E of a libration point.
-
-    ``distance_re`` overrides the magnitude (sign is fixed by the point /
-    system: Sun-Earth L1 is sunward (+X), L2 anti-sunward (-X);
-    Earth-Moon L1/L2 are along +X, the schematic Earth->Moon direction).
-    """
-    if system not in _SYSTEMS:
-        raise ValueError(f"system must be one of {_SYSTEMS}, got {system!r}")
-    if point not in _POINTS:
-        raise ValueError(f"point must be one of {_POINTS}, got {point!r}")
-    if system == "sun_earth":
-        default = SUN_EARTH_L1_RE if point == "L1" else SUN_EARTH_L2_RE
-        sign = 1.0 if point == "L1" else -1.0
-    else:
-        default = EARTH_MOON_L1_RE if point == "L1" else EARTH_MOON_L2_RE
-        sign = 1.0
-    if distance_re is None:
-        return (default, 0.0, 0.0)
-    if float(distance_re) <= 0:
-        raise ValueError(f"distance_re must be > 0, got {distance_re!r}")
-    return (sign * float(distance_re), 0.0, 0.0)
 
 
 def _phase_for_target(target_x):

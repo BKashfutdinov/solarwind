@@ -80,3 +80,21 @@ def test_scene_builder_slices_match_viz_contours():
     typed = scene_yz(2.0, 0.0); plain = viz_yz(2.0, 0.0)
     assert [round(v,4) for v in typed.magnetopause.x] == plain["magnetopause"]["y"]
     assert [round(v,4) for v in typed.earth.second] == plain["earth"]["z"]
+
+def test_build_slice_and_dict_are_single_assembly():
+    """build_slice / slice_contours_dict are the one place Slice format lives."""
+    from solarwind.domain.models.external import build_slice, slice_contours_dict
+    for plane in ("xz", "xy", "yz"):
+        typed = build_slice(plane, 2.0, -5.0, n=16)
+        plain = slice_contours_dict(plane, 2.0, -5.0, n=16)
+        assert typed.p_dyn_npa == 2.0 and typed.bz_gsm_nt == -5.0
+        for kind in ("magnetopause", "bow_shock", "earth"):
+            c = getattr(typed, kind)
+            if plane == "yz":
+                assert [round(v, 4) for v in c.x] == plain[kind]["y"]
+                assert [round(v, 4) for v in c.second] == plain[kind]["z"]
+            else:
+                assert [round(v, 4) for v in c.x] == plain[kind]["x"]
+                assert [round(v, 4) for v in c.second] == plain[kind]["z" if plane == "xz" else "y"]
+    with pytest.raises(ValueError): build_slice("qq", 2.0, 0.0)
+    with pytest.raises(ValueError): slice_contours_dict("xz", 0.0, 0.0)

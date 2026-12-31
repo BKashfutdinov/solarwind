@@ -25,7 +25,7 @@ def plot_slice(p_dyn=2.0, bz=0.0, out="slice.png", axis="z"):
 
 def plot_libration_marker(axis="z", out="libration.png", system="sun_earth", point="L1", **kw):
     """2D X-Z/X-Y slice with a libration-point marker (and Earth mini-inset data)."""
-    from solarwind.application.sim.libration import libration_point_gsm
+    from solarwind.domain.coords.gsm import libration_point_gsm
     x, y, z = libration_point_gsm(system=system, point=point, **kw)
     plt.figure(figsize=(6, 6))
     plt.plot([x], [z if axis == "z" else y], "D", label=f"{point} ({x:.1f}, 0)")

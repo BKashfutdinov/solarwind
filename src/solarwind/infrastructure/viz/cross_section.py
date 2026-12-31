@@ -19,7 +19,7 @@ from solarwind.domain.types import normalize_drivers
 from solarwind.domain.models.external import (
     shue_magnetopause_radius, bow_shock_subsolar_re,
     is_inside_magnetopause, is_inside_bow_shock,
-    polar_contour_points, terminator_contour_points, trace_field_line,
+    slice_contours_dict, trace_field_line,
 )
 
 PLANES = ("xz", "xy", "yz")
@@ -44,24 +44,10 @@ def _validate_drivers(p_dyn, bz_nt):
 
 
 def _slice_contours(plane, p_dyn, bz_nt, n=72):
-    """All boundary contours for ``plane`` (earth/magnetopause/bow_shock).
-
-    Unified replacement for the separate ``slice_plane`` (xz/xy) and
-    ``slice_yz`` (terminator) builders: one helper, one axis/theta
-    convention, validated once.
-    """
+    """All boundary contours for ``plane``; single assembly in ``domain.models.external.slice_contours_dict``."""
     _validate_plane(plane)
     _validate_drivers(p_dyn, bz_nt)
-    if plane == "yz":
-        return {kind: {"y": [round(v, 4) for v in t1],
-                       "z": [round(v, 4) for v in t2]}
-                for kind in ("earth", "magnetopause", "bow_shock")
-                for t1, t2 in [terminator_contour_points(kind, p_dyn, bz_nt, n=n)]}
-    axis = "z" if plane == "xz" else "y"
-    return {kind: {"x": [round(v, 4) for v in t1],
-                   axis: [round(v, 4) for v in t2]}
-            for kind in ("earth", "magnetopause", "bow_shock")
-            for t1, t2 in [polar_contour_points(kind, p_dyn, bz_nt, n=n)]}
+    return slice_contours_dict(plane, p_dyn, bz_nt, n=n)
 
 
 def slice_plane(plane, p_dyn, bz_nt, n=72):
@@ -75,20 +61,10 @@ def slice_yz(p_dyn, bz_nt, n=72):
 
 
 def contour(plane, p_dyn, bz_nt, n=72, kind="magnetopause"):
-    """Contour of a boundary in ``plane`` (other coordinate = 0).
-
-    Returns ``{"x": [...], "<axis>": [...]}`` where axis is ``z`` for
-    xz and ``y`` for xy; for ``yz`` returns ``{"y": [...], "z": [...]}``.
-    Delegates to the shared ``polar_contour_points`` / ``terminator_contour_points`` helpers.
-    """
+    """One boundary contour for ``plane``; delegates to ``slice_contours_dict``."""
     _validate_plane(plane)
     _validate_drivers(p_dyn, bz_nt)
-    if plane == "yz":
-        t1, t2 = terminator_contour_points(kind, p_dyn, bz_nt, n=n)
-        return {"y": [round(v, 4) for v in t1], "z": [round(v, 4) for v in t2]}
-    axis = "z" if plane == "xz" else "y"
-    t1, t2 = polar_contour_points(kind, p_dyn, bz_nt, n=n)
-    return {"x": [round(v, 4) for v in t1], axis: [round(v, 4) for v in t2]}
+    return slice_contours_dict(plane, p_dyn, bz_nt, n=n)[kind]
 
 
 def radiation_belts(plane, n=72):
