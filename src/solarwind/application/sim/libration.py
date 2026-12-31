@@ -1,7 +1,11 @@
 """L1/L2 libration-point transfers and halo orbits (schematic, not SPICE/SGP4).
 
 GSM coordinates: +X sunward, +Y dusk, +Z north; positions in R_E.
-Sun-Earth defaults (task-specified): L1 ~+235 R_E, L2 ~-235 R_E.
+Sun-Earth defaults (single canonical value, shared by ``scene_builder``):
+``SUN_EARTH_L1_RE = 235.0`` (L1 ~+235 R_E) and ``SUN_EARTH_L2_RE = -235.0``
+(L2 ~-235 R_E). The 260 R_E figure seen in scene viewports
+(``scene_range_re``/``x_range_re``) is only a display range, not the
+L1 distance; every L1/L2 track, marker and reference contour uses 235 R_E.
 Earth-Moon (schematic Moon along +X): L1 ~+51.2 R_E (between Earth and
 Moon at 60.3 R_E), L2 ~+69.3 R_E (beyond the Moon).
 

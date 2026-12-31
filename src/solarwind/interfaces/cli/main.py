@@ -20,7 +20,7 @@ from solarwind.infrastructure.viz.plot3d import build_figure
 from solarwind.application.scene_builder import build_scene
 from solarwind.infrastructure.ingest.swpc import fetch_wind, fetch_mag
 from solarwind.infrastructure.ingest.drivers import fetch_drivers
-from solarwind.interfaces.web.schemas import serialize_scene
+from solarwind.application.serialization import serialize_scene
 
 
 def _parse_dt(value):
@@ -64,7 +64,7 @@ def cmd_plot3d(args):
             json.dump(scene, f, indent=2, default=str)
         print(f"saved {args.out}")
     else:
-        fig = build_figure(drivers=fetch_drivers())
+        fig = build_figure(drivers=fetch_drivers(), serializer=serialize_scene)
         html = fig.to_html(full_html=True, include_plotlyjs="cdn")
         with open(args.out, "w", encoding="utf-8") as f:
             f.write(html)

@@ -41,32 +41,70 @@ def _validate_drivers(p_dyn, bz_nt):
         raise ValueError(f"bz_nt must be within +/-200 nT, got {bz_nt!r}")
 
 
+def _radius_fn(kind, p_dyn, bz_nt):
+    """Radius-vs-angle function for one boundary kind."""
+    if kind == "earth":
+        return lambda _a: 1.0
+    if kind == "magnetopause":
+        return lambda a: shue_magnetopause_radius(a, p_dyn, bz_nt)
+    if kind == "bow_shock":
+        return lambda a: bow_shock_radius(a, p_dyn, bz_nt)
+    raise ValueError(f"unknown contour kind {kind!r}")
+
+
+def _contour_points(plane, fn, n=72):
+    """JSON contour points for ``plane`` from a radius fn.
+
+    Single source for every contour: ``xz``/``xy`` use
+    ``(r*cos(theta), r*sin(theta))`` (theta from +X, subsolar point
+    at theta=0); ``yz`` is the X=0 terminator, a circle of radius
+    ``fn(pi/2)`` in ``(y, z)``.
+    """
+    if n < 8:
+        raise ValueError("n must be >= 8")
+    th = [2.0 * math.pi * i / n for i in range(n)]
+    if plane == "yz":
+        r = fn(math.pi / 2)
+        return {"y": [round(r * math.cos(a), 4) for a in th],
+                "z": [round(r * math.sin(a), 4) for a in th]}
+    axis = "z" if plane == "xz" else "y"
+    return {"x": [round(fn(a) * math.cos(a), 4) for a in th],
+            axis: [round(fn(a) * math.sin(a), 4) for a in th]}
+
+
+def _slice_contours(plane, p_dyn, bz_nt, n=72):
+    """All boundary contours for ``plane`` (earth/magnetopause/bow_shock).
+
+    Unified replacement for the separate ``slice_plane`` (xz/xy) and
+    ``slice_yz`` (terminator) builders: one helper, one axis/theta
+    convention, validated once.
+    """
+    _validate_plane(plane)
+    _validate_drivers(p_dyn, bz_nt)
+    return {kind: _contour_points(plane, _radius_fn(kind, p_dyn, bz_nt), n=n)
+            for kind in ("earth", "magnetopause", "bow_shock")}
+
+
+def slice_plane(plane, p_dyn, bz_nt, n=72):
+    """Slice contours for ``plane``: ``{"earth", "magnetopause", "bow_shock"}``."""
+    return _slice_contours(plane, p_dyn, bz_nt, n=n)
+
+
+def slice_yz(p_dyn, bz_nt, n=72):
+    """Y-Z terminator (X=0) slice contours; see ``_slice_contours``."""
+    return slice_plane("yz", p_dyn, bz_nt, n=n)
+
+
 def contour(plane, p_dyn, bz_nt, n=72, kind="magnetopause"):
     """Contour of a boundary in ``plane`` (other coordinate = 0).
 
     Returns ``{"x": [...], "<axis>": [...]}`` where axis is ``z`` for
-    xz and ``y`` for xy.  Theta is measured from +X, so the subsolar
-    point (theta=0) is (r_sub, 0) on both planes.
+    xz and ``y`` for xy; for ``yz`` returns ``{"y": [...], "z": [...]}``.
+    Delegates to the single ``_contour_points`` helper.
     """
     _validate_plane(plane)
     _validate_drivers(p_dyn, bz_nt)
-    if kind not in ("magnetopause", "bow_shock", "earth"):
-        raise ValueError(f"unknown contour kind {kind!r}")
-    if n < 8:
-        raise ValueError("n must be >= 8")
-    if kind == "earth":
-        fn = lambda _a: 1.0
-    elif kind == "magnetopause":
-        fn = lambda a: shue_magnetopause_radius(a, p_dyn, bz_nt)
-    else:
-        fn = lambda a: bow_shock_radius(a, p_dyn, bz_nt)
-    th = [2.0 * math.pi * i / n for i in range(n)]
-    if plane == "yz":
-        # X=0 terminator: circle of radius fn(pi/2) in (y, z)
-        return {"y": [round(fn(math.pi/2) * math.cos(a), 4) for a in th], "z": [round(fn(math.pi/2) * math.sin(a), 4) for a in th]}
-    axis = "z" if plane == "xz" else "y"
-    return {"x": [round(fn(a) * math.cos(a), 4) for a in th],
-            axis: [round(fn(a) * math.sin(a), 4) for a in th]}
+    return _contour_points(plane, _radius_fn(kind, p_dyn, bz_nt), n=n)
 
 
 def radiation_belts(plane, n=72):
@@ -155,11 +193,9 @@ def regime_at(x, transverse, plane, p_dyn, bz_nt):
 
 def regime_polygons(plane, p_dyn, bz_nt, n=72):
     """Shading polygons: earth / magnetosphere / sheath / solar wind."""
-    _validate_plane(plane)
-    mp = contour(plane, p_dyn, bz_nt, n=n, kind="magnetopause")
-    bs = contour(plane, p_dyn, bz_nt, n=n, kind="bow_shock")
-    earth = contour(plane, p_dyn, bz_nt, n=n, kind="earth")
-    return {"earth": earth, "magnetosphere": mp, "magnetosheath": bs,
+    contours = _slice_contours(plane, p_dyn, bz_nt, n=n)
+    mp, bs = contours["magnetopause"], contours["bow_shock"]
+    return {"earth": contours["earth"], "magnetosphere": mp, "magnetosheath": bs,
             "solar_wind": bs, "bow_shock": bs, "magnetopause": mp}
 
 
@@ -176,8 +212,6 @@ def _trace_in_plane(plane, seed, imf, p_dyn, dst_nt, step=0.3, max_steps=120):
             if d is None:
                 break
             q = tuple(p[i] + sign * step * d[i] for i in range(3))
-            if q[1] if plane == "xz" else q[2]:  # stay in plane (numerical guard)
-                pass
             if math.sqrt(sum(c * c for c in q)) < 1.05 or math.sqrt(sum(c * c for c in q)) > 35.0:
                 break
             # Re-project onto plane (other coordinate exactly 0).
@@ -231,9 +265,7 @@ def build_cross_section(plane="xz", drivers=None, p_dyn=None, bz_nt=None,
         "p_dyn_npa": round(p_dyn, 4), "bz_gsm_nt": round(bz_nt, 4),
         "r_mp_re": round(subsolar_magnetopause_re(p_dyn, bz_nt), 4),
         "bow_shock_subsolar_re": round(bow_shock_subsolar_re(p_dyn, bz_nt), 4),
-        "earth": contour(plane, p_dyn, bz_nt, n=n_points, kind="earth"),
-        "magnetopause": contour(plane, p_dyn, bz_nt, n=n_points, kind="magnetopause"),
-        "bow_shock": contour(plane, p_dyn, bz_nt, n=n_points, kind="bow_shock"),
+        **_slice_contours(plane, p_dyn, bz_nt, n=n_points),
         "radiation_belts": radiation_belts(plane, n=n_points),
         "plasma_sheet": sheet, "neutral_sheet": neutral,
         "cusps": cusps(plane, p_dyn, bz_nt),
@@ -252,22 +284,30 @@ def plot_cross_section(plane="xz", out="cross_section.png", **kw):
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     data = build_cross_section(plane, **kw)
+    # Keys come from the unified contour dicts themselves, so yz
+    # (y/z) renders through the same code as xz/xy (x/z, x/y).
+    def _keys(d):
+        return ("y", "z") if "x" not in d else ("x", "z" if "z" in d else "y")
+    def _plot(d):
+        a, b = _keys(d); return d[a], d[b]
+    # Contours use their own keys; plasma sheet / cusps / arrows
+    # use the plane transverse axis (z for xz, y otherwise).
     axis = "z" if plane == "xz" else "y"
     fig, ax = plt.subplots(figsize=(8, 8))
     # Regime shading: sheath = bow shock fill, magnetosphere = mp fill.
-    ax.fill(data["bow_shock"]["x"], data["bow_shock"][axis], color="#4fc3f7", alpha=0.15, label="solar wind / sheath")
-    ax.fill(data["magnetopause"]["x"], data["magnetopause"][axis], color="#2fd67e", alpha=0.15, label="magnetosphere")
-    ax.fill(data["earth"]["x"], data["earth"][axis], color="#1e64b4", alpha=0.6, label="Earth")
+    ax.fill(*_plot(data["bow_shock"]), color="#4fc3f7", alpha=0.15, label="solar wind / sheath")
+    ax.fill(*_plot(data["magnetopause"]), color="#2fd67e", alpha=0.15, label="magnetosphere")
+    ax.fill(*_plot(data["earth"]), color="#1e64b4", alpha=0.6, label="Earth")
     for belt in data["radiation_belts"]:
-        ax.plot(belt["x"], belt[axis], color="#ffd166", lw=1, linestyle="--", label=belt["label"])
-    ax.plot(data["magnetopause"]["x"], data["magnetopause"][axis], color="#ff8c1a", label="magnetopause")
-    ax.plot(data["bow_shock"]["x"], data["bow_shock"][axis], color="#2fd67e", linestyle="--", label="bow shock")
+        ax.plot(*_plot(belt), color="#ffd166", lw=1, linestyle="--", label=belt["label"])
+    ax.plot(*_plot(data["magnetopause"]), color="#ff8c1a", label="magnetopause")
+    ax.plot(*_plot(data["bow_shock"]), color="#2fd67e", linestyle="--", label="bow shock")
     # Plasma sheet (polygon) + neutral sheet (line).
     ps = data["plasma_sheet"]
     ax.fill(ps["polygon_x"], ps["polygon_" + axis], color="#ff5a5a", alpha=0.3, label="plasma sheet")
     ax.plot(data["neutral_sheet"]["x"], data["neutral_sheet"][axis], color="#ff5a5a", label="neutral sheet")
     for line in data["field_lines"]:
-        ax.plot(line["x"], line[axis], color="cyan", lw=1, label="field line")
+        ax.plot(*_plot(line), color="cyan", lw=1, label="field line")
     for c in data["cusps"]:
         ax.plot([c["x"]], [c[axis]], "o", color="white", markersize=6, label=c["label"])
     for arr in data["solar_wind_arrows"]:
