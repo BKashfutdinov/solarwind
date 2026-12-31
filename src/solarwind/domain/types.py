@@ -9,8 +9,9 @@ so the domain owns the record shape; ``omni`` imports it back.
 import math
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Mapping, Protocol, runtime_checkable
 
-__all__ = ["Drivers", "OrbitPoint", "OmniRecord", "OmniValidationError"]
+__all__ = ["Drivers", "DriversProvider", "normalize_drivers", "OrbitPoint", "OmniRecord", "OmniValidationError"]
 
 
 @dataclass(frozen=True)
@@ -22,21 +23,51 @@ class Drivers:
     by: float = 0.0
     bz: float = 0.0
     live: bool = False
+    dst_nt: float = 0.0
     time_tag: str | None = None
     error: str | None = None
 
     def as_dict(self) -> dict:
         return {"n_cm3": self.n_cm3, "v_kms": self.v_kms,
                 "bx": self.bx, "by": self.by, "bz": self.bz,
-                "live": self.live, "time_tag": self.time_tag,
-                "error": self.error}
+                "live": self.live, "dst_nt": self.dst_nt,
+                "time_tag": self.time_tag, "error": self.error}
 
     @classmethod
-    def from_dict(cls, d: dict) -> "Drivers":
-        return cls(n_cm3=float(d["n_cm3"]), v_kms=float(d["v_kms"]),
+    def from_dict(cls, d: Mapping) -> "Drivers":
+        dst = d.get("dst_nt", 0.0)
+        return cls(n_cm3=float(d.get("n_cm3", 5.0)), v_kms=float(d.get("v_kms", 400.0)),
                    bx=float(d.get("bx", 0.0)), by=float(d.get("by", 0.0)),
                    bz=float(d.get("bz", 0.0)), live=bool(d.get("live", False)),
+                   dst_nt=float(dst) if dst is not None else 0.0,
                    time_tag=d.get("time_tag"), error=d.get("error"))
+
+@runtime_checkable
+class DriversProvider(Protocol):
+    """Callable supplying drivers: returns a ``Drivers``, a mapping,
+    or any object exposing ``as_dict()`` (e.g. ``fetch_drivers``).
+    The single normalization point is ``normalize_drivers`` below."""
+    def __call__(self) -> object: ...
+
+def normalize_drivers(value=None) -> Drivers:
+    """Single normalization helper for every drivers input.
+
+    ``None`` -> nominal ``Drivers()``; ``Drivers`` -> itself;
+    mapping -> ``Drivers.from_dict``; object with ``as_dict()`` ->
+    ``Drivers.from_dict`` of that mapping. ``live`` and ``dst_nt``
+    are preserved (``dst_nt`` defaults to 0.0 when absent).
+    Anything else raises ``TypeError``.
+    """
+    if value is None:
+        return Drivers()
+    if isinstance(value, Drivers):
+        return value
+    if isinstance(value, Mapping):
+        return Drivers.from_dict(value)
+    as_dict = getattr(value, "as_dict", None)
+    if callable(as_dict):
+        return Drivers.from_dict(as_dict())
+    raise TypeError(f"drivers must be Drivers, a mapping, or an object with as_dict(), got {type(value).__name__}")
 
 
 # Plausible physical ranges (inclusive).  NaN (missing) passes validation.
