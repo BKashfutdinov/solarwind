@@ -1,5 +1,5 @@
 import pytest
-from solarwind.application.sim import live_point
+import solarwind.application.sim.live_point as live_point
 
 def test_run_accepts_wind_mag_without_side_effects(capsys):
     r = live_point.run(wind={"proton_density": 5.0, "proton_speed": 400.0},
@@ -18,7 +18,7 @@ def test_run_requires_inputs():
     with pytest.raises(ValueError):
         live_point.run()
 
-from solarwind.application import scene_builder as sb
+import solarwind.application.scene_builder as sb
 import pytest as _pytest
 
 def test_build_scene_requires_drivers():
