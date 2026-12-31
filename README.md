@@ -35,12 +35,14 @@ The pipeline is:
 
 Four functional modules, implemented in five top-level packages:
 
-| Module | Packages | Responsibility |
+| Layer | Packages | Responsibility |
 |---|---|---|
-| Data ingestion | `src/solarwind/infrastructure/ingest/` | NOAA SWPC RTSW (L1) client (`swpc.py`, `drivers.py`); historical OMNI / SPDF fetch, parsing, validation, SQLite/Parquet caching. |
-| Coordinates & field models | `src/solarwind/domain/` | GSM helpers and regime classification; truncated IGRF internal field, dynamic pressure, magnetopause / bow-shock boundaries, Tsyganenko-style external field; typed contracts in `domain/types.py`. |
-| Simulation | `src/solarwind/application/sim/` | Simple live weather run at a fixed position; SGP4/TLE propagation to GSM with MLT/regime classification. |
-| Visualisation & web | `src/solarwind/infrastructure/viz/`, `src/solarwind/interfaces/web/` | 3D Plotly scene backend (`plot3d.py`), 2D slice plot (`plot2d.py`), FastAPI/uvicorn web interface (`interfaces/web/app.py`); JSON serialization in `interfaces/web/schemas.py`. |
+| Domain | `src/solarwind/domain/` | GSM/time-frame conversions and regime classification (`coords/`); truncated IGRF internal field, dynamic pressure, magnetopause / bow-shock boundaries, Tsyganenko-style external field (`models/`); local environment (`environment.py`); typed contracts in `domain/types.py`. No I/O. |
+| Application | `src/solarwind/application/` | `scene_builder.build_scene` (typed `Scene`), `serialization.serialize_scene` (neutral JSON, re-exported by `interfaces/web/schemas.py`), `orbit_catalog` (presets/windows), `sim/` — SGP4/TLE propagation, libration/L1 halo and lunar-transfer tracks, live-point run. |
+| Infrastructure | `src/solarwind/infrastructure/` | `ingest/` — NOAA SWPC RTSW (L1) client (`swpc.py`, `drivers.py`), historical OMNI / SPDF fetch, parsing, validation, SQLite/Parquet caching. `viz/` — Plotly 3D (`plot3d.py`), 2D slice (`plot2d.py`), in-plane cross-sections (`cross_section.py`). |
+| Interfaces | `src/solarwind/interfaces/` | `web/app.py` (FastAPI/uvicorn, port 8003, Telemetry Cockpit HTML + JSON APIs) and `cli/main.py` (`solarwind` entry point). |
+
+`arch_dump.py` regenerates `arch_snapshot.md` (file tree, per-module public API and layer import edges / boundary warnings); run `python3 arch_dump.py` from the repo root.
 
 Units throughout: positions in Earth radii (`R_E`), fields in nT,
 dynamic pressure in nPa, solar-wind speed in km/s, density in cm^-3.
@@ -190,23 +192,52 @@ the full ECI→ECEF→GSM conversion chain (`gmst_deg`, `eci_to_ecef`,
 
 ## Web interface (`src/solarwind/interfaces/web/app.py`, port 8003)
 
-FastAPI + uvicorn serving the Plotly 3D scene from `src/solarwind/infrastructure/viz/plot3d.py` (built on typed `application.scene_builder.build_scene`, serialized via `interfaces/web/schemas.py`):
-Earth sphere, magnetopause and bow-shock surfaces, RK2-traced
-field lines through IGRF + external field, and an SGP4 orbit track
-annotated with MLT (noon = sunward +X, `mlt = (12 − atan2(y, x)/(2π)·24) mod 24`)
-and regime. The default orbit window is ±30 min around now at a
-2-minute step, using the built-in Vanguard-1 test TLE; pass
-`drivers`, `tle`, `window_min`, or `step_min` to `build_scene` /
-`build_figure` for custom scenes.
+FastAPI + uvicorn serving the Plotly 3D scene from `src/solarwind/infrastructure/viz/plot3d.py` (built on typed `application.scene_builder.build_scene`, serialized via `application/serialization.serialize_scene` re-exported by `interfaces/web/schemas.py`):
+Earth sphere, magnetopause and bow-shock surfaces, RK2-traced field lines through IGRF + external field, and an orbit track annotated with MLT (noon = sunward +X, `mlt = (12 - atan2(y, x)/(2π)·24) mod 24`) and regime. The default orbit window is 30 min at a 2-minute step, using the built-in Vanguard-1 test TLE. The `GET /` page is the Telemetry Cockpit: orbit/scale/window controls, L1-source vs local-at-orbit views, 2D cross-section slices, and layer toggles; refetches go through `/api/figure`.
 
-Endpoints:
+### Orbit presets (`src/solarwind/application/orbit_catalog.py`)
 
-| Route | Description |
+All presets are in `ORBIT_PRESETS` (`kind` + `windows_min` + scene ranges); TLE presets are in `TLE_PRESETS`. Unknown presets, mismatched `orbit`/`tle_preset`, `orbit_kind` mismatches, and unsupported windows return HTTP 422. TLE kinds use SGP4; the non-TLE kinds are schematic/Kepler tracks, explicitly labelled “no SGP4/SPICE” — not SGP4 or SPICE ephemerides.
+
+| Preset | Kind | Windows (min) | Track |
+|---|---|---|---|
+| `vanguard`, `low_inclination`, `iss` | `tle` | 30, 120, 360 | SGP4 TLE (Vanguard-1 / low-inclination variant / ISS ~420 km) |
+| `lunar_transfer` | `lunar_transfer` | 1440, 4320, 7200 (24/72/120 h) | Kepler TLI, perigee 1.066 R_E → apogee 60.3 R_E |
+| `libration_transfer` | `libration_transfer` | 1440, 4320, 7200 | Schematic Kepler transfer, perigee 1.066 R_E → ~235 R_E (L1) |
+| `halo`, `l1_halo` | `halo` | 1440, 4320, 7200 | Schematic halo about Sun–Earth L1 ~235 R_E |
+| `l1_transfer` | `l1_transfer` | 1440, 4320, 7200 | Schematic transfer to L1 ~235 R_E |
+| `l2_halo` | `l2_halo` | 1440, 4320, 7200 | Schematic halo about Sun–Earth L2 ~-235 R_E |
+| `eml1_halo` | `eml1_halo` | 1440, 4320, 7200 | Schematic halo about Earth–Moon L1 ~51.2 R_E |
+
+`window_hours` (24/72/120) is accepted only for the long-window kinds and is equivalent to `window_minutes` 1440/4320/7200. `show_all_orbits=true` adds the dashed reference-orbits layer (GEO/Moon/L1 rings).
+
+### Scale: `Auto | Near | Lunar | L1`
+
+`scale` is accepted on `/api/scene`, `/api/figure` and `/` (case-insensitive aliases `leo`/`20`→`near`, `75`→`lunar`, `260`→`l1`; anything else → 422):
+
+| Value | Meaning |
+|---|---|
+| `auto` (default) | Range follows the preset (`scene_range_re`): 25 R_E for TLE, 70 R_E for lunar/EML1, 260 R_E for L1/L2/libration. |
+| `near` | Near-Earth view, ±20 R_E. |
+| `lunar` | Lunar view, X −75…25, Y/Z −65…65 R_E. |
+| `l1` | L1 view, X −260…40, Y/Z −40…40 R_E. |
+
+The cockpit scale switch also applies these axis ranges client-side via `Plotly.react`.
+
+### Interactive local wind
+
+Each serialized orbit point carries a local environment (`application/scene_builder._annotate_env` → `domain/environment.local_environment`): `regime`, `source_tag`, `lag_min`, `local_n_cm3`, `local_v_kms`, `local_p_dyn_npa`, `local_bz_nt`, `condition_note`. L1 drivers are advected to the point with `lag_min = (235 − x_gsm) · R_E / V_sw` (signed; negative sunward of L1); inside the magnetosphere/Earth the wind is shielded (`local_*` are `None`, `lag_min=0`, `source_tag=shielded_magnetosphere`); in the magnetotail/sheath the values are qualitatively attenuated (v ×0.4, n ×2.5, Bz ×0.6, `sheath_attenuated`). Near the L1 halo centre (within 30 R_E of 235 R_E) the L1 reference values are used (`libration_halo`, `L1_live`/`L1_fallback`). The cockpit toggles between “L1 Source” and “At Orbit NOW” using these fields; these are qualitative estimates, not a plasma-transport model.
+
+### API contracts
+
+| Route | Contract |
 |---|---|
 | `GET /health` | `{"status": "ok"}` |
-| `GET /api/drivers` | Live SWPC drivers (or nominal fallback, marked `live=False`) |
-| `GET /api/scene?n_lines=8` | JSON scene data; `n_lines` in 1..32 (default 8) |
-| `GET /` | HTML page: driver banner + Plotly 3D figure (Plotly.js from CDN) |
+| `GET /api/drivers` | Live SWPC drivers (or nominal fallback, marked `live=False`): `n_cm3`, `v_kms`, `bx`, `by`, `bz`, `live`, `time_tag`, `error`. |
+| `GET /api/scene` | Serialized `Scene` JSON: `timestamp_utc`, `live`, `drivers`, `p_dyn_npa`, `r_mp_re`, `earth`/`magnetopause`/`bow_shock` surfaces, `field_lines`/`field_line_meta`, `slice_xz`/`slice_xy`/`slice_yz`, `window_min`/`step_min`, `tle_preset`/`orbit_kind`/`ephemeris_label`/`supported_windows_min`, `scale`, `scene_range_re`, `reference_orbits`, `show_all_orbits`, `moon_marker_gsm`, `libration_point_gsm`, `orbit` (and `space_weather_profile`, same entries: `time`, `gsm_re`, `mlt`, `regime`, `r_mp`, `r_re`, `alt_re`, `velocity_gsm_kms` plus the local-wind fields above). Params: `n_lines` (1..32, default 8), `tle_preset`/`orbit` (alias), `window_minutes`/`window_min`/`window_hours`, `orbit_kind`, `scale`, `show_all_orbits`. |
+| `GET /api/figure` | Same params/validation as `/api/scene`; returns `{"figure_html", "data", "layout"}` — a fresh Plotly figure built from the serialized scene, for client-side `Plotly.react` refetch. |
+| `GET /api/cross-section` | `plane` ∈ `xz`/`xy`/`yz` (default `xz`), `n_lines` (1..32, default 8), optional `p_dyn` and `bz_nt` (if omitted, live drivers are fetched; `p_dyn>0`, `|bz|≤200` else 422). Returns `plane`, `axes`, `p_dyn_npa`, `bz_gsm_nt`, `r_mp_re`, `bow_shock_subsolar_re`, `earth`/`magnetopause`/`bow_shock` contours, `radiation_belts`, `plasma_sheet`, `neutral_sheet`, `cusps`, `solar_wind_arrows`, `field_lines`, `regimes`, `libration_point_gsm`, `earth_magnetosphere_inset`. |
+| `GET /` | Telemetry Cockpit HTML (same `tle_preset`/`orbit`/`window_*`/`scale`/`show_all_orbits` params). |
 
 Run it (the code default is port 8003):
 
@@ -215,9 +246,7 @@ python -m solarwind.interfaces.web.app
 # equivalently: uvicorn solarwind.interfaces.web.app:app --host 0.0.0.0 --port 8003
 ```
 
-For LAN access, bind to `0.0.0.0` (the default `HOST`) and open
-`http://<host-ip>:8003` from another machine on the same network.
-For remote access without opening a firewall port, use an SSH tunnel:
+For LAN access, bind to `0.0.0.0` (the default `HOST`) and open `http://<host-ip>:8003` from another machine on the same network. For remote access without opening a firewall port, use an SSH tunnel:
 
 ```bash
 ssh -L 8003:localhost:8003 user@host   # then open http://localhost:8003
@@ -241,6 +270,10 @@ Check it:
 curl http://localhost:8003/health
 curl http://localhost:8003/api/drivers
 ```
+
+## CI
+
+`.github/workflows/ci.yml` runs on push / pull request: Python **3.12 only** (`actions/setup-python@v5`), `pip install -r requirements.txt`, then `python -m pytest -q`. No other Python versions are tested in CI.
 
 ## Installation
 
@@ -294,7 +327,7 @@ for p in points:
 # 3D scene / figure without the web server
 from solarwind.application.scene_builder import build_scene
 from solarwind.infrastructure.viz.plot3d import build_figure
-scene = build_scene()          # typed Scene; serialize via interfaces.web.schemas.serialize_scene
+scene = build_scene(drivers_provider=fetch_drivers)  # typed Scene; serialize via interfaces.web.schemas.serialize_scene
 fig   = build_figure()        # Plotly figure
 ```
 
@@ -311,7 +344,7 @@ python -m solarwind.interfaces.web.app          # port 8003
 ## Tests
 
 ```bash
-python -m pytest -q        # 108 passed
+python -m pytest -q        # 291 passed
 ```
 
 Coverage:
@@ -325,6 +358,10 @@ Coverage:
   validation errors, `synchronize`, cache behaviour.
 - `tests/unit/test_sgp4_orbit.py` — TLE parsing/checksums, GMST,
   ECI→ECEF/GSM, propagation and regime classification.
+- `tests/unit/test_lunar_transfer.py`, `test_libration.py`, `test_all_orbits_catalog.py`, `test_orbit_registry.py`, `test_scene_lunar.py`, `test_scene_libration.py` — lunar/libration/L1/L2/EML1 presets and windows.
+- `tests/unit/test_environment.py`, `test_cross_section.py`, `test_live_point.py`, `test_swpc.py` — local wind, cross-sections, live point, SWPC fetch.
+- `tests/web/` — `/api/scene`, `/api/figure` refetch, `/api/cross-section`, cockpit/local-wind UI, scale and 422 window/preset handling, mobile layout.
+- `tests/integration/test_cli.py` — CLI entry points.
 
 ## Limitations
 
