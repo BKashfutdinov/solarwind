@@ -20,7 +20,7 @@ from solarwind.infrastructure.viz.plot3d import build_figure
 from solarwind.application.scene_builder import build_scene
 from solarwind.infrastructure.ingest.swpc import fetch_wind, fetch_mag
 from solarwind.infrastructure.ingest.drivers import fetch_drivers
-from solarwind.interfaces.web.schemas import serialize_scene
+from solarwind.application.serialization import serialize_scene
 
 
 def _parse_dt(value):
