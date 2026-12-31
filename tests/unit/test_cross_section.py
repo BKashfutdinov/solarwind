@@ -67,3 +67,16 @@ def test_build_cross_section_json_and_keys(plane):
         assert k in d
     assert d["r_mp_re"] == pytest.approx(subsolar_magnetopause_re(2.0, 0.0), abs=1e-4)
     assert d["field_lines"] and d["cusps"]
+
+def test_scene_builder_slices_match_viz_contours():
+    """scene_builder delegates to the same shared polar helpers as viz."""
+    from solarwind.application.scene_builder import slice_plane as scene_slice, slice_yz as scene_yz
+    from solarwind.infrastructure.viz.cross_section import slice_plane as viz_slice, slice_yz as viz_yz
+    for plane, fn in (("xz", scene_slice), ("xy", scene_slice)):
+        typed = fn(plane, 2.0, 0.0)
+        plain = viz_slice(plane, 2.0, 0.0)
+        assert [round(v,4) for v in typed.magnetopause.x] == plain["magnetopause"]["x"]
+        assert [round(v,4) for v in typed.bow_shock.second] == plain["bow_shock"][("z" if plane == "xz" else "y")]
+    typed = scene_yz(2.0, 0.0); plain = viz_yz(2.0, 0.0)
+    assert [round(v,4) for v in typed.magnetopause.x] == plain["magnetopause"]["y"]
+    assert [round(v,4) for v in typed.earth.second] == plain["earth"]["z"]
