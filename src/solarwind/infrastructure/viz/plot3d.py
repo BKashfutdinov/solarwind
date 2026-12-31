@@ -1,20 +1,18 @@
 """3D magnetosphere scene backend (Plotly data, no web server).
 
-Data builders live in ``solarwind.application.scene_builder``; this
-module only turns an *already serialized* scene dict into a Plotly
-figure. Callers (web app, CLI) own serialization via
-``solarwind.interfaces.web.schemas.serialize_scene`` and pass the
-result here, or pass a ``serializer`` callback to :func:`build_figure`.
-
-This module deliberately does not re-export ``scene_builder`` or
-``swpc`` helpers. Legacy imports of those names live in the separate
-deprecated shim ``solarwind.infrastructure.viz.plot3d_shim``.
+This module only turns an *already serialized* scene dict into a
+Plotly figure, or takes a ready ``Scene`` object plus caller-supplied
+``serializer`` / ``scene_builder`` callbacks. It imports nothing from
+``solarwind.application`` (or any upper layer): callers own scene
+construction and serialization and pass them in. Legacy re-exports
+of ``scene_builder`` / ``swpc`` helpers were removed with the
+deprecated ``plot3d_shim`` module; import those names from their
+real homes (``solarwind.application.scene_builder`` /
+``solarwind.infrastructure.ingest.swpc``).
 """
 import math
 
 import plotly.graph_objects as go
-
-from solarwind.application.scene_builder import build_scene
 
 __all__ = ["_build_figure_from_scene", "build_figure", "build_figure_html"]
 
@@ -294,22 +292,43 @@ def _build_figure_from_scene(scene):
     return fig
 
 
-def build_figure(drivers=None, drivers_provider=None, serializer=None, **kw):
-    """Build a figure from drivers via ``build_scene`` + a caller serializer.
+def build_figure(scene=None, serializer=None, scene_builder=None,
+                 drivers=None, drivers_provider=None, **kw):
+    """Build a figure from a ready scene, or via caller callbacks.
 
-    ``serializer`` (e.g. ``serialize_scene`` from the upper layer) must be
-    supplied; this module no longer imports it itself. Requires drivers or
-    ``drivers_provider``; no network fallback here.
+    * ``scene``: an already-serialized scene ``dict`` (used directly), or
+      a ready ``Scene`` object, in which case ``serializer`` must be
+      supplied (e.g. ``serialize_scene``).
+    * ``scene is None``: ``scene_builder`` (e.g. ``build_scene``) and
+      ``serializer`` are both required; ``scene_builder`` is called as
+      ``scene_builder(drivers=drivers, drivers_provider=drivers_provider,
+      **kw)`` and its result is passed to ``serializer``.
     """
+    if isinstance(scene, dict):
+        return _build_figure_from_scene(scene)
+    if scene is not None:
+        if serializer is None:
+            raise TypeError(
+                "build_figure requires a serializer callback for a "
+                "non-dict Scene (e.g. serialize_scene)"
+            )
+        return _build_figure_from_scene(serializer(scene))
+    if scene_builder is None:
+        raise TypeError(
+            "build_figure requires a scene_builder callback when no "
+            "ready scene is given (e.g. scene_builder=build_scene)"
+        )
     if serializer is None:
         raise TypeError(
             "build_figure requires a serializer callback from the upper "
             "layer (e.g. serialize_scene); pass serializer=serialize_scene"
         )
-    serialized = serializer(
-        build_scene(drivers, drivers_provider=drivers_provider, **kw)
+    if not callable(scene_builder):
+        raise TypeError("scene_builder must be callable")
+    return _build_figure_from_scene(
+        serializer(scene_builder(drivers=drivers,
+                                drivers_provider=drivers_provider, **kw))
     )
-    return _build_figure_from_scene(serialized)
 
 
 def build_figure_html(scene, include_plotlyjs="local"):
@@ -320,12 +339,14 @@ def build_figure_html(scene, include_plotlyjs="local"):
 
 
 if __name__ == "__main__":
-    from solarwind.interfaces.web.schemas import serialize_scene
+    from solarwind.application.scene_builder import build_scene
+    from solarwind.application.serialization import serialize_scene
 
     fig = build_figure(
         drivers_provider=lambda: {
             "n_cm3": 5.0, "v_kms": 400.0, "bx": 0.0, "by": 0.0, "bz": 0.0
         },
         serializer=serialize_scene,
+        scene_builder=build_scene,
     )
     print(fig.to_json()[:200])

@@ -2,7 +2,7 @@
 
 Extracted from ``viz.plot3d``: surfaces, field lines, orbit track +
 MLT and live SWPC drivers. ``infrastructure/viz/plot3d`` adds Plotly
-figures on top of ``build_scene``.
+figures on top of a caller-supplied ``build_scene`` callback.
 
 
 Builds, in GSM (X sunward, Z north, R_E):
