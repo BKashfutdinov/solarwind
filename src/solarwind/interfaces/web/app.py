@@ -317,11 +317,11 @@ let scene=JSON.parse(document.getElementById('scene-data').textContent);
 let orb=scene.orbit||[];
 let idx=parseInt(document.getElementById('scrub').value,10), timer=null, sliceMode='xz';
 function setPlane(mode){{ sliceMode=mode; const sel=document.getElementById('plane-selector'); if(sel) sel.value=mode;
- document.getElementById('slice-wrap').style.display=mode==='3d'?'none':'';
+ const sceneWrap=document.getElementById('scene-wrap'); if(sceneWrap) sceneWrap.style.display='';
  document.getElementById('slice-xz-g').style.display=mode==='xz'?'':'none';
  document.getElementById('slice-xy-g').style.display=mode==='xy'?'':'none';
  document.getElementById('slice-yz-g').style.display=mode==='yz'?'':'none';
- update(idx);}}
+ renderOrbitPoints2D(); bindOrbitPoints2D(); update(idx);}}
 function fmtTime(iso){{try{{const d=new Date(iso); return String(d.getUTCHours()).padStart(2,'0')+':'+String(d.getUTCMinutes()).padStart(2,'0')+':'+String(d.getUTCSeconds()).padStart(2,'0')+' UTC';}}catch(e){{return iso;}}}}
 function gd(){{return document.querySelector('.plotly-graph-div');}}
 let localView='local';
