@@ -9,12 +9,12 @@ def test_presets_fields():
         assert set(p)>={"id","label","kind","ephemeris_label","windows_min","default_step_min","scene_range_re"}
     assert ORBIT_PRESETS["iss"]["scene_range_re"]==25.0
     assert ORBIT_PRESETS["lunar_transfer"]["scene_range_re"]==70.0
-    assert ORBIT_PRESETS["halo"]["scene_range_re"]==260.0
-    assert ORBIT_PRESETS["halo"]["x_range_re"]==(-260,40)
+    assert ORBIT_PRESETS["halo"]["scene_range_re"]==280.0
+    assert ORBIT_PRESETS["halo"]["x_range_re"]==(-280,280)
 @pytest.mark.parametrize("name,kind",[("halo","halo"),("l1_halo","halo"),("libration_transfer","libration_transfer")])
 def test_long_scenes(name,kind):
     s=serialize_scene(build_scene(drivers=D, orbit=name, window_min=1440, now=NOW))
-    assert s["orbit_kind"]==kind and s["scene_range_re"]==260.0
+    assert s["orbit_kind"]==kind and s["scene_range_re"]==280.0
     assert s["schematic"] is True and "SPICE" in s["ephemeris_label"]
     assert max(p["r_re"] for p in s["orbit"])>190.0
     assert s["reference_orbits"] and {r["id"] for r in s["reference_orbits"]}=={"geo","moon","l1"}

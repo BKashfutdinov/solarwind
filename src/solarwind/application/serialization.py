@@ -61,6 +61,8 @@ def serialize_scene(scene) -> dict:
         "libration_point_gsm": ([_r4(v) for v in getattr(scene, "libration_point_gsm", None)] if getattr(scene, "libration_point_gsm", None) else None),
         "suggested_window_minutes": getattr(scene, "suggested_window_minutes", 30),
         "scene_range_re": _r4(getattr(scene, "scene_range_re", 25.0)),
+        "x_range_re": [ _r4(v) for v in getattr(scene, "x_range_re", (-25.0, 25.0))],
+        "yz_range_re": [ _r4(v) for v in getattr(scene, "yz_range_re", (-25.0, 25.0))],
         "moon_marker_gsm": ([_r4(v) for v in scene.moon_marker_gsm] if getattr(scene, "moon_marker_gsm", None) else None),
         "orbit": [_orbit_entry(p) for p in scene.orbit],
         "space_weather_profile": [_orbit_entry(p) for p in scene.orbit],

@@ -24,6 +24,37 @@ REGIME_COLORS = {
 }
 
 
+
+def _axis_range_from_orbit(orb, preset_range, margin=45.0):
+    """Widen ``preset_range`` only if an orbit point lies outside it.
+
+    The preset is kept verbatim when the whole orbit fits (so LEO
+    stays ``(-25, 25)`` and the L1 preset stays ``(-280, 280)``);
+    when a point exceeds a bound, that bound is moved to the
+    extreme point +/- ``margin`` (so L1 at +235 R_E is never
+    clipped by a legacy ``(-260, 40)`` axis).
+    """
+    if not orb:
+        return tuple(float(v) for v in preset_range)
+    lo, hi = float(preset_range[0]), float(preset_range[1])
+    xs = [float(p["gsm_re"][0]) for p in orb]
+    if min(xs) < lo:
+        lo = min(xs) - margin
+    if max(xs) > hi:
+        hi = max(xs) + margin
+    return (lo, hi)
+
+def _yz_range_from_orbit(orb, preset_yz, margin=45.0):
+    if not orb:
+        return tuple(float(v) for v in preset_yz)
+    lo, hi = float(preset_yz[0]), float(preset_yz[1])
+    vals = [float(p["gsm_re"][1]) for p in orb] + [float(p["gsm_re"][2]) for p in orb]
+    if min(vals) < lo:
+        lo = min(vals) - margin
+    if max(vals) > hi:
+        hi = max(vals) + margin
+    return (lo, hi)
+
 def _require_serialized_scene(scene):
     if not isinstance(scene, dict):
         raise TypeError(
@@ -186,6 +217,11 @@ def _build_figure_from_scene(scene):
 
     scale = (scene.get("scale") or "auto").lower()
     sr = scene.get("scene_range_re") or 25.0
+    # Prefer the serialized preset ranges when present (they are the
+    # source of truth for the preset; e.g. L1 presets carry
+    # (-280, 280) / (-65, 65)); fall back to the scale presets.
+    preset_x = scene.get("x_range_re") or (-25.0, 25.0)
+    preset_yz = scene.get("yz_range_re") or (-25.0, 25.0)
     if scale == "near":
         x_range, yz_range = (-20.0, 20.0), (-20.0, 20.0)
     elif scale == "leo":
@@ -193,13 +229,37 @@ def _build_figure_from_scene(scene):
     elif scale == "lunar":
         x_range, yz_range = (-75.0, 25.0), (-65.0, 65.0)
     elif scale == "l1":
-        x_range, yz_range = (-260.0, 40.0), (-40.0, 40.0)
+        # L1 zone: must cover +235 R_E (L1) with margin on both sides
+        # and -235 R_E (L2 / halo extent).  Never fall back to the
+        # old (-260, 40) / (-40, 40) which clipped +235.
+        x_range = _axis_range_from_orbit(orb, (-280.0, 280.0))
+        yz_range = _yz_range_from_orbit(orb, (-65.0, 65.0))
+    elif scale == "auto" and sr >= 280.0:
+        # Auto for L1/libration/halo presets: preset range, expanded
+        # to the actual orbit extent + margin.
+        x_range = _axis_range_from_orbit(orb, preset_x)
+        yz_range = _yz_range_from_orbit(orb, preset_yz)
     elif scale == "auto" and sr >= 260.0:
-        x_range, yz_range = (-260.0, 40.0), (-40.0, 40.0)
+        x_range = _axis_range_from_orbit(orb, preset_x)
+        yz_range = _yz_range_from_orbit(orb, preset_yz)
     elif scale == "auto" and sr >= 70.0:
-        x_range, yz_range = (-75.0, 25.0), (-65.0, 65.0)
+        if "x_range_re" in scene:
+            x_range = _axis_range_from_orbit(orb, preset_x)
+            yz_range = _yz_range_from_orbit(orb, preset_yz)
+        else:
+            x_range, yz_range = (-75.0, 25.0), (-65.0, 65.0)
+    elif scale == "auto":
+        # Auto (default): never clip the orbit; expand the preset
+        # range to the orbit extent + margin.
+        x_range = _axis_range_from_orbit(orb, preset_x)
+        yz_range = _yz_range_from_orbit(orb, preset_yz)
     else:
         x_range, yz_range = (-25.0, 25.0), (-25.0, 25.0)
+    # Safety net: any explicit scale (near/leo/lunar) whose preset
+    # would clip an orbit point is widened to cover it + margin.
+    if scale in ("near", "leo", "lunar") and orb:
+        x_range = _axis_range_from_orbit(orb, x_range)
+        yz_range = _yz_range_from_orbit(orb, yz_range)
 
     if scene.get("moon_marker_gsm"):
         mm = scene["moon_marker_gsm"]
