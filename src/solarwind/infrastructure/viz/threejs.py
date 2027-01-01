@@ -322,6 +322,7 @@ THREEJS_SCRIPT = r"""
   };
   var ray=new THREE.Raycaster(); var mouse=new THREE.Vector2();
   renderer.domElement.addEventListener('click', function(e){
+    if(window.__sliceLastDragMoved && window.__sliceLastDragMoved>5) return;
     var r=renderer.domElement.getBoundingClientRect();
     mouse.set(((e.clientX-r.left)/r.width)*2-1, -((e.clientY-r.top)/r.height)*2+1);
     ray.setFromCamera(mouse, camera);
@@ -330,19 +331,24 @@ THREEJS_SCRIPT = r"""
       var idx=Number(hits[0].object.userData.customdata[0][0]); if(Number.isInteger(idx) && window.update) window.update(idx);
     }
   });
-  function animate(){ requestAnimationFrame(animate); renderer.render(scene, camera); }
+  window.__threejsOrbitControlsUpdate = function(){ if(window.__threejsOrbitControls) window.__threejsOrbitControls.update(); };
+  function animate(){ requestAnimationFrame(animate); if(window.__threejsOrbitControls) window.__threejsOrbitControls.update(); renderer.render(scene, camera); }
   animate();
   if(payload.now_index!==undefined) window.threejsUpdateNow(payload.now_index);
 })();
 """
 
+THREEJS_ORBIT_SCRIPT = '\n<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>\n<script type="module">\nimport { OrbitControls } from \'three/addons/controls/OrbitControls.js\';\n(function(){\n  var renderer = window.__threejsRenderer, camera = window.__threejsCamera, scene = window.__threejsScene;\n  var wrap = document.getElementById(\'threejs-wrap\');\n  if(!renderer || !camera || !wrap) return;\n  var controls = new OrbitControls(camera, renderer.domElement);\n  controls.enableDamping = true; controls.dampingFactor = 0.08;\n  controls.enablePan = true; controls.enableZoom = true; controls.enableRotate = true;\n  controls.update();\n  window.__threejsOrbitControls = controls; window.__threejsControls = controls;\n  window.resetThreejsView = function(){ var payload=window.__threejsPayload||{}; var eye=(payload.layout&&payload.layout.scene&&payload.layout.scene.camera&&payload.layout.scene.camera.eye)||{x:1.5,y:1.5,z:1.0}; var scale=Math.max(Math.abs((payload.x_range||[-25,25])[1]-(payload.x_range||[-25,25])[0]), Math.abs((payload.yz_range||[-25,25])[1]-(payload.yz_range||[-25,25])[0]), 10)/2; camera.position.set(eye.x*scale, eye.y*scale, eye.z*scale); controls.target.set(0,0,0); controls.update(); };\n  window.threejsResetView = window.resetThreejsView; window.resetView = window.resetThreejsView;\n  var btn = document.getElementById(\'reset-view\');\n  if(btn && !btn.dataset.bound){ btn.dataset.bound=\'1\'; btn.addEventListener(\'click\', window.resetThreejsView); }\n  // Keep the existing render loop in sync: OrbitControls updates in animate via update() if present.\n  if(window.__threejsAnimate){ /* handled by animate loop calling controls.update */ }\n})();\n</script>'
+
 def build_threejs_html(scene):
     payload = build_threejs_scene(scene)
     data_json = json.dumps(payload)
     return ('<div id="threejs-wrap" style="width:100%;height:100%;min-height:300px;position:relative">'
+            '<button id="reset-view" type="button" title="Reset view" style="position:absolute;top:8px;right:8px;z-index:10;z-index:10">Reset view</button>'
             f'<script type="application/json" id="threejs-data">{data_json}</script>'
             '<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>'
-            f'<script>{THREEJS_SCRIPT}</script></div>')
+            f'<script>{THREEJS_SCRIPT}</script>'
+            + THREEJS_ORBIT_SCRIPT + '</div>')
 
 # --- 2D plane (slice) Three.js builder ---
 __all__ += ["build_threejs_slice", "build_threejs_slice_html"]
@@ -462,6 +468,7 @@ def build_threejs_slice(plane="xz", data=None, orbit=None, libration_point_gsm=N
 
 THREEJS_SLICE_SCRIPT = r"""
 (function(){
+  window.__threejsSliceScript = document.currentScript ? document.currentScript.textContent : '';
   var wrap = document.getElementById('slice3d-wrap');
   if(!wrap || !window.THREE) return;
   var payload = JSON.parse(document.getElementById('slice3d-data').textContent);
@@ -477,6 +484,40 @@ THREEJS_SLICE_SCRIPT = r"""
   var hr = payload.horiz_range, vr = payload.vert_range;
   var cam = new THREE.OrthographicCamera(hr[0], hr[1], vr[1], vr[0], 0.1, 10);
   cam.position.set(0, 0, 5); cam.lookAt(0, 0, 0);
+  var _sliceView = { left: hr[0], right: hr[1], top: vr[1], bottom: vr[0] };
+  var _sliceInitial = { left: hr[0], right: hr[1], top: vr[1], bottom: vr[0] };
+  window.__threejsSliceView = _sliceView; window.__threejsSliceCamera = cam; window.__threejsSliceControls = _sliceView;
+  function _applySliceView(){ cam.left=_sliceView.left; cam.right=_sliceView.right; cam.top=_sliceView.top; cam.bottom=_sliceView.bottom; cam.updateProjectionMatrix(); }
+  function _sliceResetView(){ _sliceView.left=_sliceInitial.left; _sliceView.right=_sliceInitial.right; _sliceView.top=_sliceInitial.top; _sliceView.bottom=_sliceInitial.bottom; _applySliceView(); }
+  window.resetSliceView = _sliceResetView; window.threejsResetSliceView = _sliceResetView; window.resetSlice = _sliceResetView; window.reset2dView = _sliceResetView;
+  window.sliceResetView = _sliceResetView;
+  // Wheel zoom: scale view around cursor (data coords), clamped.
+  renderer.domElement.addEventListener('wheel', function(e){ e.preventDefault();
+    var r=renderer.domElement.getBoundingClientRect();
+    var fx=(e.clientX-r.left)/r.width, fy=1-(e.clientY-r.top)/r.height;
+    var cx=_sliceView.left+fx*(_sliceView.right-_sliceView.left), cy=_sliceView.bottom+fy*(_sliceView.top-_sliceView.bottom);
+    var factor = e.deltaY>0 ? 1.12 : 0.89;
+    var w=(_sliceView.right-_sliceView.left)*factor, h=(_sliceView.top-_sliceView.bottom)*factor;
+    if(w<1 || w>1000 || h<1 || h>1000) return;
+    _sliceView.left=cx-w*fx; _sliceView.right=cx+w*(1-fx); _sliceView.bottom=cy-h*(1-fy); _sliceView.top=cy+h*fy; _applySliceView();
+  }, {passive:false});
+  // Drag pan (mouse + touch via Pointer Events), preserving click picking for small drags.
+  var _drag=null;
+  renderer.domElement.addEventListener('pointerdown', function(e){ _drag={x:e.clientX, y:e.clientY, left:_sliceView.left, right:_sliceView.right, top:_sliceView.top, bottom:_sliceView.bottom, moved:0}; });
+  renderer.domElement.addEventListener('pointermove', function(e){
+    if(!_drag) return;
+    var r=renderer.domElement.getBoundingClientRect();
+    var dx=(e.clientX-_drag.x)/r.width*(_sliceView.right-_sliceView.left);
+    var dy=(e.clientY-_drag.y)/r.height*(_sliceView.top-_sliceView.bottom);
+    _drag.moved=Math.max(_drag.moved, Math.hypot(e.clientX-_drag.x, e.clientY-_drag.y));
+    _sliceView.left=_drag.left-dx; _sliceView.right=_drag.right-dx; _sliceView.top=_drag.top-dy; _sliceView.bottom=_drag.bottom-dy; _applySliceView();
+  });
+  renderer.domElement.addEventListener('pointerup', function(e){ window.__sliceLastDragMoved=_drag?_drag.moved:0; _drag=null; });
+  renderer.domElement.addEventListener('pointerleave', function(){ _drag=null; });
+  var _rbtn=document.getElementById('reset-slice-view'); if(_rbtn && ! _rbtn.dataset.bound){ _rbtn.dataset.bound='1'; _rbtn.addEventListener('click', _sliceResetView); }
+  var _rbtn2=document.getElementById('reset-2d-view'); if(_rbtn2 && !_rbtn2.dataset.bound){ _rbtn2.dataset.bound='1'; _rbtn2.addEventListener('click', _sliceResetView); }
+  window.__slicePanZoom = { getView:function(){return _sliceView;}, reset:_sliceResetView, setView:function(v){ _sliceView.left=v.left; _sliceView.right=v.right; _sliceView.top=v.top; _sliceView.bottom=v.bottom; _applySliceView(); } };
+
   function colorOf(c){ try{ return new THREE.Color(c); }catch(e){ return new THREE.Color(0xffffff); } }
   function lineObj(o){
     var geo = new THREE.BufferGeometry().setFromPoints(o.points.map(function(p){ return new THREE.Vector3(p[0], p[1], 0); }));
@@ -540,6 +581,7 @@ THREEJS_SLICE_SCRIPT = r"""
   };
   var ray=new THREE.Raycaster(), mouse=new THREE.Vector2();
   renderer.domElement.addEventListener('click', function(e){
+    if(window.__sliceLastDragMoved && window.__sliceLastDragMoved>5) return;
     var r=renderer.domElement.getBoundingClientRect();
     mouse.set(((e.clientX-r.left)/r.width)*2-1, -((e.clientY-r.top)/r.height)*2+1);
     ray.setFromCamera(mouse, cam);
@@ -576,6 +618,8 @@ def build_threejs_slice_html(plane="xz", data=None, orbit=None, libration_point_
            f'<text x="2" y="358" fill="#8fd7ff" font-size="12">{ax["vert_label"]}</text>'
            f'<text x="898" y="358" fill="#8fd7ff" font-size="12" text-anchor="end">{ax["vert_label"]}</text></svg>')
     return ('<div id="slice3d-wrap" class="slice3d-wrap" style="width:100%;height:100%;min-height:300px;position:relative">'
+            '<button id="reset-slice-view" type="button" title="Reset view" style="position:absolute;top:8px;right:8px;z-index:10">Reset view</button>'
+            '<button id="reset-2d-view" type="button" title="Reset view" style="position:absolute;top:8px;right:110px;z-index:10">Reset</button>'
             + svg +
             f'<script type="application/json" id="slice3d-data">{json.dumps(payload)}</script>'
             '<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>'
