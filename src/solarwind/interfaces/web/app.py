@@ -162,6 +162,18 @@ def _cockpit_html(scene):
     def _disp(v, fmt):
         try: return fmt % float(v)
         except Exception: return str(v)
+    _now_mlt = now_p.get("mlt", now_p.get("mlt_h"))
+    _now_r_re = now_p.get("r_re")
+    _now_alt_km = now_p.get("alt_km")
+    if _now_alt_km is None and now_p.get("alt_re") is not None:
+        try: _now_alt_km = round(float(now_p["alt_re"]) * 6378.135)
+        except Exception: _now_alt_km = None
+    if _now_r_re is None and now_p.get("gsm_re"):
+        try: _now_r_re = round((sum(float(v) ** 2 for v in now_p["gsm_re"]) ** 0.5), 4)
+        except Exception: _now_r_re = None
+    _initial_mlt = (f"{float(_now_mlt):.2f} h" if isinstance(_now_mlt, (int, float)) else "—")
+    _initial_r_re = (f"{float(_now_r_re):.4f}" if isinstance(_now_r_re, (int, float)) else "—")
+    _initial_alt_km = (str(int(_now_alt_km)) if isinstance(_now_alt_km, (int, float)) else "—")
     pdisp = _disp(scene.get("p_dyn_npa"), "%.2f"); rmdisp = _disp(scene.get("r_mp_re"), "%.1f")
     bzdisp = _disp(scene.get("bz_gsm_nt"), "%+.1f"); dtdisp = _disp(scene.get("dst_nt", 0), "%.1f")
     badge_esc = html.escape(badge); badge_cls_esc = html.escape(badge_cls); pdisp_esc = html.escape(pdisp); rmdisp_esc = html.escape(rmdisp); bzdisp_esc = html.escape(bzdisp); dtdisp_esc = html.escape(dtdisp)
@@ -234,9 +246,9 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 <main>
 <div id="scene-wrap"><button id="reset-3d-view" type="button" title="Reset 3D view" style="position:absolute;top:8px;left:8px;z-index:10">Reset 3D view</button>{fig_html}</div>
 <aside id="panel">
-<h3>REGIME</h3><div id="regime">—</div>
-<h3>MLT</h3><div id="mlt">—</div>
-<h3>ALT — Alt</h3><div id="alt">r_re = <span id="r-re">—</span> R_E &middot; alt_km &approx; <span id="alt-km">—</span> km</div>
+<h3>REGIME</h3><div id="regime">{html.escape(str(now_p.get("regime", "—")))}</div>
+<h3>MLT</h3><div id="mlt">{_initial_mlt}</div>
+<h3>ALT — Alt</h3><div id="alt">r_re = <span id="r-re">{_initial_r_re}</span> R_E &middot; alt_km &approx; <span id="alt-km">{_initial_alt_km}</span> km</div>
 <h3>LOCAL / AT ORBIT</h3><div id="local-panel"><div id="lp-regime">—</div><div id="lp-source">—</div><div id="lp-lag">—</div><div id="lp-n">—</div><div id="lp-v">—</div><div id="lp-pdyn">—</div><div id="lp-bz">—</div><div id="lp-note">—</div></div>
 <h3>L1 SOURCE</h3><div id="l1-panel">L1 source values (header row)</div>
 <h3>TLE</h3><label>Ephemeris: <select id="tle-control" aria-label="TLE control"{tle_disabled}><option id="ephemeris-option">{ephemeris_label}</option></select></label>{tle_hint}
@@ -298,15 +310,22 @@ function update(i){{ if(!orb.length || !Number.isInteger(i)) return;
  document.getElementById('scrub').value=idx;
  // Only overwrite panel fields with a real (finite) value; an empty/undefined
  // alt_re/mlt/mlt_h must never blank a previously shown REGIME/MLT/ALT.
- const mltVal=(p.mlt!==undefined && p.mlt!==null && p.mlt!=='') ? p.mlt
+ // Derive missing values from gsm_re so bottom fields are never left as dashes
+ // when /api/scene omits r_re/alt_re/mlt (fixtures / legacy entries).
+ let _gsm=p.gsm_re||null;
+ let _rRe=(p.r_re!==undefined && p.r_re!==null && p.r_re!=='') ? Number(p.r_re) : null;
+ if((_rRe===null || !Number.isFinite(_rRe)) && _gsm && _gsm.length>=3) _rRe=Math.hypot(Number(_gsm[0]), Number(_gsm[1]), Number(_gsm[2]));
+ let _mltVal=(p.mlt!==undefined && p.mlt!==null && p.mlt!=='') ? p.mlt
    : ((p.mlt_h!==undefined && p.mlt_h!==null && p.mlt_h!=='') ? p.mlt_h : null);
- if(mltVal!==null && Number.isFinite(Number(mltVal))) document.getElementById('mlt').textContent=Number(mltVal).toFixed(2)+' h';
+ if((_mltVal===null || !Number.isFinite(Number(_mltVal))) && _gsm && _gsm.length>=2) _mltVal=(12 - (Math.atan2(Number(_gsm[1]), Number(_gsm[0])) * 180/Math.PI / 15)) % 24;
+ if(_mltVal!==null && Number.isFinite(Number(_mltVal))) document.getElementById('mlt').textContent=((Number(_mltVal)%24+24)%24).toFixed(2)+' h';
  if(p.regime) document.getElementById('regime').textContent=p.regime; renderLocal(p);
- const rRe=(p.r_re!==undefined && p.r_re!==null && p.r_re!=='') ? Number(p.r_re) : null;
- if(rRe!==null && Number.isFinite(rRe)) document.getElementById('r-re').textContent=rRe.toFixed(4);
- const altRe=(p.alt_re!==undefined && p.alt_re!==null && p.alt_re!=='') ? Number(p.alt_re)
-   : (rRe!==null ? rRe-1.0 : null);
- if(altRe!==null && Number.isFinite(altRe)) document.getElementById('alt-km').textContent=Math.round(altRe*6378.135);
+ if(_rRe!==null && Number.isFinite(_rRe)) document.getElementById('r-re').textContent=_rRe.toFixed(4);
+ const _altKm=(p.alt_km!==undefined && p.alt_km!==null && p.alt_km!=='') ? Number(p.alt_km) : null;
+ const _altRe=(p.alt_re!==undefined && p.alt_re!==null && p.alt_re!=='') ? Number(p.alt_re)
+   : (_rRe!==null && Number.isFinite(_rRe) ? _rRe-1.0 : null);
+ if(_altKm!==null && Number.isFinite(_altKm)) document.getElementById('alt-km').textContent=Math.round(_altKm);
+ else if(_altRe!==null && Number.isFinite(_altRe)) document.getElementById('alt-km').textContent=Math.round(_altRe*6378.135);
  if(p.velocity_gsm_kms){{const vEl=document.getElementById('velocity-vector'); if(vEl) vEl.textContent='v = '+p.velocity_gsm_kms.map(Number).join(', ')+' km/s';}}
  if(p.time){{document.getElementById('current-time-regime').textContent=fmtTime(p.time)+' · '+p.regime; const tl=document.getElementById('timeline-label'); if(tl&&orb.length>1){{const hrs=(new Date(p.time)-new Date(orb[0].time))/3600000; tl.textContent=(hrs>=24?('T+'+Math.round(hrs/24)+'d '+Math.round(hrs%24)+'h'):('T+'+Math.round(hrs)+'h'));}}}}
  if(window.threejsUpdateNow) threejsUpdateNow(idx0);
