@@ -13,7 +13,7 @@ from solarwind.application.scene_builder import build_scene, WINDOW_MINUTES, LUN
 from solarwind.domain.types import normalize_drivers
 from solarwind.infrastructure.ingest.drivers import fetch_drivers
 from solarwind.interfaces.web.schemas import serialize_scene
-from solarwind.infrastructure.viz.threejs import build_threejs_scene, build_threejs_html
+from solarwind.infrastructure.viz.threejs import build_threejs_scene, build_threejs_html, build_threejs_slice, build_threejs_slice_html
 from solarwind.infrastructure.viz.cross_section import build_cross_section
 
 app = FastAPI(title="Telemetry Cockpit", version="1.0")
@@ -123,9 +123,6 @@ def _fmt_timestamp_utc(ts):
     except Exception:
         return str(ts)
 
-def _svg_path(points, scale=55, cx=450, cy=180, axis="z"):
-    key = "z" if axis == "z" else "y"
-    return " ".join(f"{cx + x*scale:.1f},{cy - v*scale:.1f}" for x, v in points)
 
 
 @app.get("/api/cross-section")
@@ -137,30 +134,16 @@ def cross_section(plane: str = Query("xz"),
         raise HTTPException(status_code=422, detail="plane must be one of 'xz', 'xy', 'yz'")
     try:
         if p_dyn is None and bz_nt is None:
-            return build_cross_section(plane, drivers=fetch_drivers(), n_lines=n_lines)
-        return build_cross_section(plane, p_dyn=p_dyn, bz_nt=bz_nt, n_lines=n_lines)
+            data = build_cross_section(plane, drivers=fetch_drivers(), n_lines=n_lines)
+        else:
+            data = build_cross_section(plane, p_dyn=p_dyn, bz_nt=bz_nt, n_lines=n_lines)
+        return {**data, "threejs": build_threejs_slice(plane, data=data)}
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 def _cockpit_html(scene):
     fig_html = build_threejs_html(scene)
-    sl_xz = scene.get("slice_xz", {}); sl_xy = scene.get("slice_xy", {}); sl_yz = scene.get("slice_yz", {})
-    r_mp = scene.get("r_mp_re") or 10.0
-    scale2d = 170.0 / max(2.2 * r_mp, 15.0)
-    def pts(d, axis):
-        return list(zip(d.get("x", []), d.get(axis, [])))
-    def poly(d, axis, fill):
-        return f'<polygon points="{_svg_path(pts(d, axis), scale=scale2d)}" fill="{fill}" stroke="none"/>'
-    libration_marker = scene.get("libration_point_gsm")
-    def libration_svg(axis):
-        if not libration_marker: return ""
-        return f'<circle cx="{450.0+libration_marker[0]*scale2d:.1f}" cy="{180.0-(libration_marker[2] if axis=="z" else libration_marker[1])*scale2d:.1f}" r="6" fill="none" stroke="#ffd166" stroke-width="2"/><text x="{450.0+libration_marker[0]*scale2d:.1f}" y="{170.0-(libration_marker[2] if axis=="z" else libration_marker[1])*scale2d:.1f}" fill="#ffd166">L1/L2 {libration_marker[0]:.1f} R_E</text><g id="magnetosphere-inset"><circle cx="80" cy="320" r="{10*scale2d:.1f}" fill="none" stroke="#2fd67e" stroke-dasharray="3 3"/><text x="80" y="340" fill="#2fd67e">Earth magnetosphere mini-inset</text></g>'
-    def belt_circles(axis):
-        out = []
-        for r in (1.5, 2.5, 3.5, 4.5):
-            cx, cy = 450.0, 180.0
-            out.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r*scale2d:.1f}" fill="none" stroke="#ffd166" stroke-width="1" stroke-dasharray="3 3"/>')
-        return "".join(out)
+    slice_html = build_threejs_slice_html("xz", data=scene.get("slice_xz", {}), orbit=scene.get("orbit", []), libration_point_gsm=scene.get("libration_point_gsm"))
     orb = scene.get("orbit", [])
     now_idx = 0
     for i, p in enumerate(orb):
@@ -201,7 +184,7 @@ main{{display:flex;gap:10px;padding:8px 10px;height:64vh}}
 #panel h3{{margin:5px 0}} label{{display:block;margin:3px 0;font-size:13px}} #regime,#mlt,#alt,#tle-hint{{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}} #regime,#mlt,#alt{{white-space:nowrap}} #alt{{white-space:nowrap}}
 #slice-wrap{{border-top:1px solid #223;padding:4px 0}} #slice-note{{font-size:12px;line-height:1.4;max-width:100%;overflow-wrap:break-word;white-space:normal}}
 #slice-wrap .slice-head{{display:flex;gap:8px;align-items:center;font-size:13px;margin:4px 0}}
-#slice2d{{width:100%;height:34vh;background:#05070d;border:1px solid #223}}
+#slice2d{{width:100%;height:34vh;background:#05070d;border:1px solid #223;position:relative}} #slice2d .slice3d-wrap{{height:100%}}
 #timeline{{display:flex;gap:10px;align-items:center;padding:6px 12px;border-top:1px solid #223;font-size:13px;flex-wrap:wrap;position:static}} #current-time-regime{{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;font-size:12px}} body{{padding-bottom:calc(12px + env(safe-area-inset-bottom, 0px))}}
 #timeline input[type=range]{{flex:1}}
 footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9ab;font-size:12px}}
@@ -270,37 +253,9 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 <select id="plane-selector" aria-label="Plane selector">
 <option value="3d">3D</option><option value="xz" selected>X-Z</option><option value="xy">X-Y</option><option value="yz">Y-Z</option></select>
 </div>
-<svg id="slice2d" viewBox="0 0 900 360" preserveAspectRatio="xMidYMid meet">
-<defs><marker id="tail-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#ff8c1a"/></marker></defs>
-<g id="slice-xz-g">{libration_svg('z')}
-{poly(sl_xz.get('bow_shock', {}), 'z', 'rgba(79,195,247,0.18)')}{poly(sl_xz.get('magnetopause', {}), 'z', 'rgba(47,214,126,0.18)')}<g><rect x="{450.0-20*scale2d:.1f}" y="{180.0-scale2d:.1f}" width="{12*scale2d:.1f}" height="{2*scale2d:.1f}" fill="rgba(255,90,90,0.55)" stroke="#ff5a5a" stroke-width="1.5" stroke-dasharray="5 3"/><line x1="{450.0-20*scale2d:.1f}" y1="180" x2="{450.0-8*scale2d:.1f}" y2="180" stroke="#ff5a5a" stroke-width="2"/><line x1="{450.0-8*scale2d:.1f}" y1="180" x2="{450.0-20*scale2d:.1f}" y2="180" stroke="#ff8c1a" stroke-width="2" marker-end="url(#tail-arrow)"/><text x="{450.0-20*scale2d:.1f}" y="{180.0-1.6*scale2d:.1f}" fill="#ff8c1a">tail toward -X</text></g>
-{belt_circles('z')}
-<polyline points="{_svg_path(pts(sl_xz.get('magnetopause', {}), 'z'), scale=scale2d)}" fill="none" stroke="#ff8c1a" stroke-width="2"/>
-<polyline points="{_svg_path(pts(sl_xz.get('bow_shock', {}), 'z'), scale=scale2d)}" fill="none" stroke="#2fd67e" stroke-width="1.5" stroke-dasharray="4 3"/>
-<circle cx="450" cy="180" r="{scale2d:.1f}" fill="rgba(30,100,180,0.5)" stroke="#8fd7ff"/>
-<text x="20" y="20" fill="#8fd7ff">+Z North</text><text x="860" y="20" text-anchor="end" fill="#8fd7ff">+X Sun</text>
-</g>
-<g id="slice-xy-g" style="display:none">{libration_svg('y')}
-{poly(sl_xy.get('bow_shock', {}), 'y', 'rgba(79,195,247,0.18)')}{poly(sl_xy.get('magnetopause', {}), 'y', 'rgba(47,214,126,0.18)')}<g><rect x="{450.0-20*scale2d:.1f}" y="{180.0-scale2d:.1f}" width="{12*scale2d:.1f}" height="{2*scale2d:.1f}" fill="rgba(255,90,90,0.55)" stroke="#ff5a5a" stroke-width="1.5" stroke-dasharray="5 3"/><line x1="{450.0-20*scale2d:.1f}" y1="180" x2="{450.0-8*scale2d:.1f}" y2="180" stroke="#ff5a5a" stroke-width="2"/><line x1="{450.0-8*scale2d:.1f}" y1="180" x2="{450.0-20*scale2d:.1f}" y2="180" stroke="#ff8c1a" stroke-width="2" marker-end="url(#tail-arrow)"/><text x="{450.0-20*scale2d:.1f}" y="{180.0-1.6*scale2d:.1f}" fill="#ff8c1a">tail toward -X</text></g>
-{belt_circles('y')}
-<polyline points="{_svg_path(pts(sl_xy.get('magnetopause', {}), 'y'), scale=scale2d)}" fill="none" stroke="#ff8c1a" stroke-width="2"/>
-<polyline points="{_svg_path(pts(sl_xy.get('bow_shock', {}), 'y'), scale=scale2d)}" fill="none" stroke="#2fd67e" stroke-width="1.5" stroke-dasharray="4 3"/>
-<circle cx="450" cy="180" r="{scale2d:.1f}" fill="rgba(30,100,180,0.5)" stroke="#8fd7ff"/>
-<text x="20" y="340" fill="#8fd7ff">+Y Dusk</text><text x="860" y="20" text-anchor="end" fill="#8fd7ff">+X Sun</text>
-</g>
-<g id="slice-yz-g" style="display:none">
-{poly({'x': sl_yz.get('bow_shock', {}).get('y', []), 'z': sl_yz.get('bow_shock', {}).get('z', [])}, 'z', 'rgba(79,195,247,0.18)')}{poly({'x': sl_yz.get('magnetopause', {}).get('y', []), 'z': sl_yz.get('magnetopause', {}).get('z', [])}, 'z', 'rgba(47,214,126,0.18)')}{belt_circles('z')}
-<polyline points="{_svg_path(list(zip(sl_yz.get("magnetopause", {}).get("y", []), sl_yz.get("magnetopause", {}).get("z", []))), scale=scale2d)}" fill="none" stroke="#ff8c1a" stroke-width="2"/>
-<polyline points="{_svg_path(list(zip(sl_yz.get("bow_shock", {}).get("y", []), sl_yz.get("bow_shock", {}).get("z", []))), scale=scale2d)}" fill="none" stroke="#2fd67e" stroke-width="1.5" stroke-dasharray="4 3"/>
-<circle cx="450" cy="180" r="{scale2d:.1f}" fill="rgba(30,100,180,0.5)" stroke="#8fd7ff"/>
-<text x="20" y="20" fill="#8fd7ff">+Z North</text><text x="860" y="20" text-anchor="end" fill="#8fd7ff">+Y Dusk</text>
-</g>
-<text id="slice-inset" x="20" y="340" fill="#8fd7ff" style="display:none">Inset: r&gt;20 R_E (auto-scale)</text><line id="vel2d" x1="450" y1="180" x2="450" y2="180" stroke="#ff5a5a" stroke-width="2"/>
-<g id="orbit-points-2d"></g>
-<circle id="sat2d" cx="450" cy="180" r="5" fill="#ff5a5a"/>
-</svg><div id="slice-note">Reference orbits (dashed, single scale, honest projection; auto-scale/inset for r&gt;20 R_E): GEO 6.6, Moon ~60.3, L1 ~235 R_E. Zones (schematic): magnetosphere (green, inside orange magnetopause); magnetosheath (orange to green dashed bow shock); tail band (red); belts (yellow dashed). X-Z plane: +X Sun (Sun direction), +Z North; X-Y plane: +X Sun, +Y Dusk; Y-Z plane: +Y Dusk, +Z North.</div>
+<div id="slice2d">{slice_html}</div><div id="slice-note">Reference orbits (dashed, single scale, honest projection; auto-scale/inset for r&gt;20 R_E): GEO 6.6, Moon ~60.3, L1 ~235 R_E. Zones (schematic): magnetosphere (green, inside orange magnetopause); magnetosheath (orange to green dashed bow shock); tail band (red); belts (yellow dashed). X-Z plane: +X Sun (Sun direction), +Z North; X-Y plane: +X Sun, +Y Dusk; Y-Z plane: +Y Dusk, +Z North.</div>
 </div>
-<div id="scale-bar" style="margin:4px 0;font-size:12px;color:#8fd7ff" title="Scale bar: 10 R_E in GSM (Earth-centre origin)"><span style="display:inline-block;width:{10*scale2d:.0f}px;border-bottom:2px solid #8fd7ff;border-left:1px solid #8fd7ff;border-right:1px solid #8fd7ff"></span> 10 R_E
+<div id="scale-bar" style="margin:4px 0;font-size:12px;color:#8fd7ff" title="Scale bar: 10 R_E in GSM (Earth-centre origin)"><span style="display:inline-block;width:100px;border-bottom:2px solid #8fd7ff;border-left:1px solid #8fd7ff;border-right:1px solid #8fd7ff"></span> 10 R_E
 </aside>
 </main>
 </div>
@@ -318,17 +273,22 @@ let orb=scene.orbit||[];
 let idx=parseInt(document.getElementById('scrub').value,10), timer=null, sliceMode='xz';
 function setPlane(mode){{ sliceMode=mode; const sel=document.getElementById('plane-selector'); if(sel) sel.value=mode;
  const sceneWrap=document.getElementById('scene-wrap'); if(sceneWrap) sceneWrap.style.display='';
- document.getElementById('slice-xz-g').style.display=mode==='xz'?'':'none';
- document.getElementById('slice-xy-g').style.display=mode==='xy'?'':'none';
- document.getElementById('slice-yz-g').style.display=mode==='yz'?'':'none';
+ if(mode==='3d'){{ document.getElementById('slice2d').style.display='none'; return; }}
+ document.getElementById('slice2d').style.display='';
+ if(window.__threejsSlicePayload && window.__threejsSlicePayload.plane!==mode){{
+   fetch('/api/cross-section?plane='+mode).then(r=>r.json()).then(d=>{{
+     if(d.threejs){{ var wrap=document.getElementById('slice2d'); wrap.innerHTML='';
+       var scr=document.createElement('script'); scr.type='application/json'; scr.id='slice3d-data'; scr.textContent=JSON.stringify(d.threejs); wrap.appendChild(scr);
+       var src=document.createElement('script'); src.src='https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js'; src.onload=function(){{ var s=document.createElement('script'); s.textContent=window.__threejsSliceScript||''; }}; wrap.appendChild(src);
+     }}}}).catch(()=>{{}}); }}
  renderOrbitPoints2D(); bindOrbitPoints2D(); update(idx);}}
 function fmtTime(iso){{try{{const d=new Date(iso); return String(d.getUTCHours()).padStart(2,'0')+':'+String(d.getUTCMinutes()).padStart(2,'0')+':'+String(d.getUTCSeconds()).padStart(2,'0')+' UTC';}}catch(e){{return iso;}}}}
 function gd(){{return document.getElementById('threejs-wrap');}}
 let localView='local';
 function setLocalView(mode){{ localView=mode; const lb=document.getElementById('local-block'); const l1=document.getElementById('l1-view'); if(lb) lb.style.display=mode==='l1'?'':'none'; if(l1) l1.style.display=mode==='l1'?'':'none'; const lbl=document.getElementById('local-view-label'); if(lbl) lbl.textContent=mode==='l1'?'L1 SOURCE':'LOCAL / AT NOW'; }}
 function renderLocal(p){{ if(!p) return; const set=(id,v)=>{{const el=document.getElementById(id); if(el) el.textContent=(v===null||v===undefined||v==='')?'— (shielded / n/a)':String(v);}}; set('h-local-regime',p.regime); set('h-local-n',p.local_n_cm3); set('h-local-v',p.local_v_kms); set('h-local-pdyn',p.local_p_dyn_npa); set('h-local-bz',p.local_bz_nt); set('h-local-lag',p.lag_min); set('h-local-source',p.source_tag); set('h-local-note',p.condition_note); set('lp-regime',p.regime); set('lp-source',p.source_tag); set('lp-lag',(p.lag_min===null||p.lag_min===undefined)?'—':p.lag_min+' min'); set('lp-n',(p.local_n_cm3===null||p.local_n_cm3===undefined)?'n: shielded / n/a':p.local_n_cm3+' cm^-3'); set('lp-v',(p.local_v_kms===null||p.local_v_kms===undefined)?'v: shielded / n/a':p.local_v_kms+' km/s'); set('lp-pdyn',(p.local_p_dyn_npa===null||p.local_p_dyn_npa===undefined)?'P_dyn: shielded / n/a':p.local_p_dyn_npa+' nPa'); set('lp-bz',p.local_bz_nt); set('lp-note',p.condition_note); const hi=(p.regime==='magnetosphere'||p.regime==='magnetotail_or_sheath'); const lb=document.getElementById('local-block'), lp=document.getElementById('local-panel'); if(lb) lb.classList.toggle('highlight',hi); if(lp) lp.classList.toggle('highlight',hi); }}
-function renderOrbitPoints2D(){{ const g=document.getElementById('orbit-points-2d'); if(!g||!orb.length) return; const NS='http://www.w3.org/2000/svg'; g.innerHTML=''; orb.forEach((p,i)=>{{ const horiz=sliceMode==='yz'?p.gsm_re[1]:p.gsm_re[0]; const coord=sliceMode==='xz'?p.gsm_re[2]:(sliceMode==='yz'?p.gsm_re[2]:p.gsm_re[1]); const c=document.createElementNS(NS,'circle'); c.setAttribute('cx',450+horiz*{scale2d}); c.setAttribute('cy',180-coord*{scale2d}); c.setAttribute('r','3'); c.setAttribute('fill','rgba(255,255,255,0.85)'); c.setAttribute('data-idx',String(i)); c.setAttribute('style','cursor:pointer'); g.appendChild(c); }}); }}
-function bindOrbitPoints2D(){{ const g=document.getElementById('orbit-points-2d'); if(!g) return; g.querySelectorAll('circle').forEach(c=>{{ c.addEventListener('click',e=>{{ e.stopPropagation(); update(parseInt(c.getAttribute('data-idx'),10)); }}); c.addEventListener('mouseover',e=>{{ update(parseInt(c.getAttribute('data-idx'),10)); }}); }}); }}
+function renderOrbitPoints2D(){{ /* Three.js slice raycast picking */ }}
+function bindOrbitPoints2D(){{ /* Three.js slice raycast picking */ }}
 function findTrace(name){{
     const payload=window.__threejsPayload; if(!payload||!payload.data) return -1; return payload.data.findIndex(t=>t.name===name);}}
 function update(i){{ if(!orb.length || !Number.isInteger(i)) return;
@@ -349,14 +309,7 @@ function update(i){{ if(!orb.length || !Number.isInteger(i)) return;
  if(p.time){{document.getElementById('current-time-regime').textContent=fmtTime(p.time)+' · '+p.regime; const tl=document.getElementById('timeline-label'); if(tl&&orb.length>1){{const hrs=(new Date(p.time)-new Date(orb[0].time))/3600000; tl.textContent=(hrs>=24?('T+'+Math.round(hrs/24)+'d '+Math.round(hrs%24)+'h'):('T+'+Math.round(hrs)+'h'));}}}}
  if(window.threejsUpdateNow) threejsUpdateNow(idx0);
  }}
- const coord=sliceMode==='xz'?p.gsm_re[2]:(sliceMode==='yz'?p.gsm_re[2]:p.gsm_re[1]);
- const horiz=sliceMode==='yz'?p.gsm_re[1]:p.gsm_re[0];
- const inset=document.getElementById('slice-inset'); if(inset) inset.style.display=(Math.hypot(p.gsm_re[0],p.gsm_re[1],p.gsm_re[2])>20)?'':'none'; const sat=document.getElementById('sat2d'); if(sat){{sat.setAttribute('cx',450+horiz*{scale2d}); sat.setAttribute('cy',180-coord*{scale2d});}}
- const vel=document.getElementById('vel2d'); if(vel&&p.velocity_gsm_kms){{
-   const vcoord=sliceMode==='xz'?p.velocity_gsm_kms[2]:(sliceMode==='yz'?p.velocity_gsm_kms[2]:p.velocity_gsm_kms[1]);
- const vhoriz=sliceMode==='yz'?p.velocity_gsm_kms[1]:p.velocity_gsm_kms[0];
-   vel.setAttribute('x1',450+horiz*{scale2d}); vel.setAttribute('y1',180-coord*{scale2d});
-   vel.setAttribute('x2',450+(horiz+vhoriz*0.05)*{scale2d}); vel.setAttribute('y2',180-(coord+vcoord*0.05)*{scale2d});}}
+ if(window.threejsSliceUpdateNow) threejsSliceUpdateNow(idx0);
 }}
 document.getElementById('plane-selector').addEventListener('change',e=>setPlane(e.target.value));
 renderOrbitPoints2D(); bindOrbitPoints2D();
