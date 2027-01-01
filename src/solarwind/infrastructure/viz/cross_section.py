@@ -191,6 +191,50 @@ def field_lines_2d(plane, imf=(0.0, 0.0, 0.0), p_dyn=2.0, dst_nt=0.0, n_lines=8,
     return lines
 
 
+
+def characteristic_points(plane="xz", drivers=None, p_dyn=None, bz_nt=None):
+    """Expected solar-wind values at characteristic plane points.
+
+    Points lie in ``plane`` (fixed coordinate 0): subsolar (+X at R_mp),
+    dawn/dusk (0, +/-R_mp, 0), north/south (0, 0, +/-R_mp), tail
+    (-20, 0, 0), magnetosphere (0.5*R_mp, 0, 0) and Earth centre.
+    Values come from ``domain.environment.local_environment`` under the
+    supplied drivers, so shielded points report n/V=None and sheath
+    points the attenuated local values.
+    """
+    from solarwind.domain.environment import local_environment
+    _validate_plane(plane)
+    drivers = normalize_drivers(drivers)
+    p_dyn = float(p_dyn if p_dyn is not None else dynamic_pressure_npa(drivers.n_cm3, drivers.v_kms))
+    bz_nt = float(bz_nt if bz_nt is not None else drivers.bz)
+    _validate_drivers(p_dyn, bz_nt)
+    r_mp = subsolar_magnetopause_re(p_dyn, bz_nt)
+    candidates = [
+        ("subsolar", (r_mp, 0.0, 0.0)), ("dawn", (0.0, -r_mp, 0.0)),
+        ("dusk", (0.0, r_mp, 0.0)), ("north", (0.0, 0.0, r_mp)),
+        ("south", (0.0, 0.0, -r_mp)), ("tail", (-20.0, 0.0, 0.0)),
+        ("magnetosphere", (0.5 * r_mp, 0.0, 0.0)), ("earth", (0.0, 0.0, 0.0)),
+    ]
+    fixed = {"xz": 1, "xy": 2, "yz": 0}[plane]
+    out = []
+    for name, gsm in candidates:
+        if gsm[fixed] != 0.0:
+            continue
+        env = local_environment(gsm, drivers, r_mp)
+        out.append({
+            "name": name, "label": name, "gsm_re": [float(v) for v in gsm],
+            "point": [float(gsm[{"x": 0, "y": 1, "z": 2}[plane[0]]]),
+                      float(gsm[{"x": 0, "y": 1, "z": 2}[plane[1]]])],
+            "n_cm3": round(float(env.local_n_cm3), 4) if env.local_n_cm3 is not None else None,
+            "v_kms": round(float(env.local_v_kms), 4) if env.local_v_kms is not None else None,
+            "bz_nt": round(float(env.local_bz_nt), 4),
+            "p_dyn_npa": round(float(env.local_p_dyn_npa), 4) if env.local_p_dyn_npa is not None else None,
+            "regime": env.regime, "source_tag": env.source_tag,
+            "lag_min": round(float(env.lag_min), 4),
+        })
+    return out
+
+
 def build_cross_section(plane="xz", drivers=None, p_dyn=None, bz_nt=None,
                        imf=None, dst_nt=0.0, n_lines=8, n_points=72, libration_point_gsm=None):
     """Full JSON-serialisable cross-section dict for one plane."""
@@ -216,6 +260,7 @@ def build_cross_section(plane="xz", drivers=None, p_dyn=None, bz_nt=None,
         "field_lines": field_lines_2d(plane, imf=imf, p_dyn=p_dyn, dst_nt=dst_nt,
                                        n_lines=n_lines),
         "regimes": regime_polygons(plane, p_dyn, bz_nt, n=n_points),
+        "characteristic_points": characteristic_points(plane, drivers=drivers, p_dyn=p_dyn, bz_nt=bz_nt),
         "libration_point_gsm": libration_point_gsm,
         "earth_magnetosphere_inset": {"center_re": [0.0, 0.0, 0.0], "r_mp_re": round(subsolar_magnetopause_re(p_dyn, bz_nt), 4), "scale": "mini-inset (Earth/magnetosphere at origin)"} if libration_point_gsm else None,
     }

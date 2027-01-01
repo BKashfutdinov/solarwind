@@ -436,6 +436,25 @@ def build_threejs_slice(plane="xz", data=None, orbit=None, libration_point_gsm=N
     if lib:
         idx = {"x": 0, "y": 1, "z": 2}[h]; idxv = {"x": 0, "y": 1, "z": 2}[v]
         objects.append({"name": "libration_point_gsm", "type": "marker", "layer": "reference_orbits", "color": "#ffd166", "size": 7, "point": [float(lib[idx]), float(lib[idxv])], "text": f"L1/L2 {lib[0]:.1f} R_E"})
+
+    # Characteristic plane points: expected n, V, Bz and regime from the
+    # local model (drivers/local_environment).  Rendered as markers +
+    # text labels so the slice shows the values, not just boundaries.
+    _cp = d.get("characteristic_points")
+    if not _cp:
+        try:
+            from solarwind.infrastructure.viz.cross_section import characteristic_points as _cp_fn
+            _cp = _cp_fn(plane, drivers=d.get("drivers"), p_dyn=p_dyn, bz_nt=bz_nt)
+        except Exception:
+            _cp = []
+    for _pt in _cp or []:
+        _fmt = lambda v: "—" if v is None else f"{v:g}"
+        _txt = f"{_pt.get('name')}: n={_fmt(_pt.get('n_cm3'))} V={_fmt(_pt.get('v_kms'))} Bz={_fmt(_pt.get('bz_nt'))} {_pt.get('regime', '')}"
+        objects.append({"name": f"characteristic_{_pt.get('name', 'point')}", "type": "marker",
+                      "layer": "characteristic_points", "color": "#ffd166", "size": 4,
+                      "point": [float(_pt["point"][0]), float(_pt["point"][1])], "text": _txt,
+                      "characteristic": _pt})
+    characteristic_points = _cp or []
     # Orbit projection onto this plane
     orb = orbit or []
     if orb:
@@ -492,6 +511,7 @@ def build_threejs_slice(plane="xz", data=None, orbit=None, libration_point_gsm=N
             "data": data_rows, "layout": layout, "objects": objects,
             "orbit_points": orb, "orbit_projection_points": ([[float(p["gsm_re"][{"x":0,"y":1,"z":2}[h]]), float(p["gsm_re"][{"x":0,"y":1,"z":2}[v]])] for p in orb if p.get("gsm_re")] if orb else []), "now_index": now_idx if orb else 0,
             "horiz_range": horiz_range, "vert_range": vert_range, "x_range": horiz_range, "yz_range": vert_range,
+            "characteristic_points": characteristic_points,
             "p_dyn_npa": d.get("p_dyn_npa", p_dyn), "bz_gsm_nt": d.get("bz_gsm_nt", bz_nt), "r_mp_re": d.get("r_mp_re")}
 
 THREEJS_SLICE_SCRIPT = r"""
@@ -582,6 +602,8 @@ THREEJS_SLICE_SCRIPT = r"""
     }
   });
   (payload.labels||[]).forEach(function(l){ scene.add(textSprite(l.text, l.position[0], l.position[1])); });
+  // Characteristic-point labels (n, V, Bz, regime) next to their markers.
+  (payload.characteristic_points||[]).forEach(function(cp){ if(cp.point && cp.name){ var lbl=cp.name+': n='+(cp.n_cm3===null||cp.n_cm3===undefined?'—':cp.n_cm3)+' V='+(cp.v_kms===null||cp.v_kms===undefined?'—':cp.v_kms)+' Bz='+(cp.bz_nt===undefined?'—':cp.bz_nt)+' '+cp.regime; scene.add(textSprite(lbl, cp.point[0]+0.6, cp.point[1]+0.6)); } });
   window.__threejsSliceScene = scene; window.__threejsSliceRenderer = renderer;
   window.threejsSliceUpdateNow = function(idx){
     var proj=payload.orbit_projection_points||[]; if(!proj.length||!Number.isInteger(idx)) return;
@@ -618,6 +640,7 @@ THREEJS_SLICE_SCRIPT = r"""
       window.update(Number(hits[0].object.userData.customdata[0][0]));
     }
   });
+  window.rebuildThreejsSlice = function(newPayload){ window.__threejsSlicePayload = newPayload; };
   function animate(){ requestAnimationFrame(animate); renderer.render(scene, cam); } animate();
 })();
 """
@@ -631,6 +654,7 @@ def build_threejs_slice_html(plane="xz", data=None, orbit=None, libration_point_
     # DOM fallback: aspect-preserving SVG with zone fills, axis labels,
     # and a strong plasma-sheet tail band (x in [-20,-8], -X arrow).
     # viewBox 900x360 (450,180 centre); horiz axis maps left->right.
+    _cp_svg = ''.join(f'<text x="{10}" y="{20+idx*14}" fill="#ffd166" font-size="11">{_pt.get("name")}: n={_pt.get("n_cm3")} V={_pt.get("v_kms")} Bz={_pt.get("bz_nt")} {_pt.get("regime")}</text>' for idx, _pt in enumerate(payload.get("characteristic_points") or []))
     svg = ('<svg aria-hidden="true" viewBox="0 0 900 360" preserveAspectRatio="xMidYMid meet" '
            'style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none">'
            '<defs><marker id="tail-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">'
