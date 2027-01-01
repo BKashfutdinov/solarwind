@@ -283,3 +283,203 @@ def build_threejs_html(scene):
             f'<script type="application/json" id="threejs-data">{data_json}</script>'
             '<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>'
             f'<script>{THREEJS_SCRIPT}</script></div>')
+
+# --- 2D plane (slice) Three.js builder ---
+__all__ += ["build_threejs_slice", "build_threejs_slice_html"]
+
+PLANE_AXES = {
+    "xz": {"horiz": "x", "vert": "z", "fixed": 1, "horiz_label": "+X Sun", "vert_label": "+Z North"},
+    "xy": {"horiz": "x", "vert": "y", "fixed": 2, "horiz_label": "+X Sun", "vert_label": "+Y Dusk"},
+    "yz": {"horiz": "y", "vert": "z", "fixed": 0, "horiz_label": "+Y Dusk", "vert_label": "+Z North"},
+}
+
+def _slice_xy_pairs(d, horiz, vert):
+    if not isinstance(d, dict): return []
+    return [[float(v) for v in (d.get(horiz, []), d.get(vert, []))] for _ in [0]] if False else [[float(h), float(v)] for h, v in zip(d.get(horiz, []), d.get(vert, []))]
+
+def _slice_fill(name, pts2, color, opacity, layer=None):
+    return {"name": name, "type": "fill", "layer": layer or name, "color": color, "opacity": opacity, "points": pts2, "showlegend": False}
+
+def build_threejs_slice(plane="xz", data=None, orbit=None, libration_point_gsm=None, p_dyn=None, bz_nt=None):
+    if plane not in PLANE_AXES:
+        raise ValueError(f"plane must be one of {tuple(PLANE_AXES)}, got {plane!r}")
+    ax = PLANE_AXES[plane]; h, v = ax["horiz"], ax["vert"]
+    # data may be full build_cross_section() dict or a scene slice dict
+    # (keys magnetopause/bow_shock/earth with horiz/vert arrays).
+    d = data or {}
+    def contour(name):
+        return _slice_xy_pairs(d.get(name, {}), h, v)
+    mp, bs, earth = contour("magnetopause"), contour("bow_shock"), contour("earth")
+    objects = []
+    if bs: objects.append(_slice_fill("bow_shock_fill", bs, "#4fc3f7", 0.18, "bow_shock"))
+    if mp: objects.append(_slice_fill("magnetosphere_fill", mp, "#2fd67e", 0.18, "magnetopause"))
+    if earth: objects.append(_slice_fill("earth_fill", earth, "#1e64b4", 0.55, "earth"))
+    if mp: objects.append(_line("magnetopause", mp, "#ff8c1a", 2, "solid", "magnetopause", True))
+    if bs: objects.append(_line("bow_shock", bs, "#2fd67e", 2, "dash", "bow_shock", True))
+    if earth: objects.append(_line("earth", earth, "#8fd7ff", 1, "solid", "earth"))
+    # Radiation belts: full data or synthesized from radii.
+    belts = d.get("radiation_belts") or [{"radius_re": r} for r in (1.5, 2.5, 3.5, 4.5)]
+    for b in belts:
+        pts = _slice_xy_pairs(b, h, v) if b.get(h) and b.get(v) else [[float(r * math.cos(2*math.pi*i/72)), float(r * math.sin(2*math.pi*i/72))] for i, r in enumerate([b["radius_re"]]*72)] if False else None
+        if not pts:
+            r = float(b["radius_re"]); pts = [[r*math.cos(2*math.pi*i/72), r*math.sin(2*math.pi*i/72)] for i in range(73)]
+        objects.append(_line(f"radiation_belt_{b['radius_re']}", pts, "#ffd166", 1, "dash", "radiation_belts"))
+    # Plasma sheet / neutral sheet (full data only; synthesize default for scene slices)
+    ps = d.get("plasma_sheet")
+    if ps and "polygon_x" in ps and h == "x":
+        axis = ps.get("axis", v)
+        # polygon_x is in x-coord; for yz horiz is y, so map accordingly
+        if h == "x":
+            poly = [[float(x), float(y)] for x, y in zip(ps["polygon_x"], ps.get("polygon_"+axis, [0.0]*len(ps["polygon_x"])))]
+        else:
+            # yz: polygon_x values are the horiz (y) values, axis is vert
+            poly = [[float(x), float(y)] for x, y in zip(ps["polygon_x"], ps.get("polygon_"+axis, [0.0]*len(ps["polygon_x"])))]
+        objects.append(_slice_fill("plasma_sheet", poly, "#ff5a5a", 0.55, "plasma_sheet"))
+    elif h == "x":
+        objects.append(_slice_fill("plasma_sheet", [[-8.0, 1.0], [-20.0, 1.0], [-20.0, -1.0], [-8.0, -1.0]], "#ff5a5a", 0.55, "plasma_sheet"))
+    ns = d.get("neutral_sheet")
+    if ns and ns.get("x") and ns.get(v):
+        objects.append(_line("neutral_sheet", [[float(x), float(y)] for x, y in zip(ns["x"], ns[v])], "#ff5a5a", 1, "solid", "plasma_sheet"))
+    for fl in d.get("field_lines", []):
+        pts = _slice_xy_pairs(fl, h, v)
+        if len(pts) >= 2: objects.append(_line("field_line", pts, "cyan", 1, "solid", "field_line"))
+    for c in d.get("cusps", []):
+        if h in c and v in c:
+            objects.append({"name": c.get("label", "cusp"), "type": "marker", "layer": "cusps", "color": "#ffffff", "size": 5, "point": [float(c[h]), float(c[v])], "text": c.get("label", "cusp")})
+    for a in d.get("solar_wind_arrows", []):
+        s, e = a.get("start", {}), a.get("end", {})
+        if h in s and h in e and v in s and v in e:
+            objects.append(_line("solar_wind_arrow", [[float(s[h]), float(s[v])], [float(e[h]), float(e[v])]], "#4fc3f7", 1, "solid", "solar_wind"))
+    lib = libration_point_gsm or d.get("libration_point_gsm")
+    if lib:
+        idx = {"x": 0, "y": 1, "z": 2}[h]; idxv = {"x": 0, "y": 1, "z": 2}[v]
+        objects.append({"name": "libration_point_gsm", "type": "marker", "layer": "reference_orbits", "color": "#ffd166", "size": 7, "point": [float(lib[idx]), float(lib[idxv])], "text": f"L1/L2 {lib[0]:.1f} R_E"})
+    # Orbit projection onto this plane
+    orb = orbit or []
+    if orb:
+        proj = [[float(p["gsm_re"][{"x":0,"y":1,"z":2}[h]]), float(p["gsm_re"][{"x":0,"y":1,"z":2}[v]])] for p in orb if p.get("gsm_re")]
+        if len(proj) >= 2: objects.append(_line("orbit_projection", proj, "#ffffff", 1, "solid", "orbit", True))
+        objects.append(_points("orbit_points_2d", proj, "rgba(255,255,255,0.85)", 3, "orbit", [_orbit_customdata(p, i) for i, p in enumerate(orb)]))
+        now_idx = 0
+        for i, p in enumerate(orb):
+            if p.get("time", "") <= (d.get("timestamp_utc", "") or ""): now_idx = i
+        if proj:
+            objects.append({"name": "NOW_2d", "type": "marker", "layer": "orbit", "color": "#ff5a5a", "size": 5, "point": proj[now_idx], "text": orb[now_idx].get("time", ""), "index": now_idx})
+            vv = orb[now_idx].get("velocity_gsm_kms") or [0, 0, 0]
+            objects.append(_line("velocity_2d", [proj[now_idx], [proj[now_idx][0] + float(vv[{"x":0,"y":1,"z":2}[h]])*0.05, proj[now_idx][1] + float(vv[{"x":0,"y":1,"z":2}[v]])*0.05]], "#ff5a5a", 2, "solid", "orbit"))
+    # Range from contours + orbit, padded
+    vals_h, vals_v = [], []
+    for o in objects:
+        if o["type"] in ("line", "fill", "marker"):
+            pts = o.get("points") or [o.get("point")]
+            for p in pts: vals_h.append(p[0]); vals_v.append(p[1])
+    def _range(vals, fallback=(-25.0, 25.0)):
+        if not vals: return fallback
+        lo, hi = min(vals), max(vals); pad = max(2.0, (hi-lo)*0.15)
+        return [lo-pad, hi+pad]
+    horiz_range, vert_range = _range(vals_h), _range(vals_v)
+    labels = [{"text": ax["horiz_label"], "position": [horiz_range[1], vert_range[1]], "anchor": "end"},
+              {"text": ax["vert_label"], "position": [horiz_range[0], vert_range[1]], "anchor": "start"}]
+    data_rows = []
+    for o in objects:
+        if o["type"] == "fill":
+            data_rows.append({"name": o["name"], "type": "fill", "x": [p[0] for p in o["points"]], "y": [p[1] for p in o["points"]], "color": o["color"], "opacity": o["opacity"]})
+        elif o["type"] == "line":
+            data_rows.append({"name": o["name"], "type": "line", "x": [p[0] for p in o["points"]], "y": [p[1] for p in o["points"]], "line": {"color": o["color"], "width": o["width"], "dash": o["dash"]}, "showlegend": o.get("showlegend", False)})
+        elif o["type"] == "points":
+            data_rows.append({"name": o["name"], "type": "points", "x": [p[0] for p in o["points"]], "y": [p[1] for p in o["points"]], "marker": {"size": o["size"], "color": o["color"]}, "customdata": o.get("customdata", []), "showlegend": False})
+        else:
+            data_rows.append({"name": o["name"], "type": "marker", "x": [o["point"][0]], "y": [o["point"][1]], "marker": {"size": o["size"], "color": o["color"]}, "text": [o.get("text", "")], "showlegend": False})
+    layout = {"title": f"Cross-section {plane.upper()} — R_mp={d.get('r_mp_re')} R_E", "paper_bgcolor": "#05070d", "plot_bgcolor": "#05070d",
+              "xaxis": {"title": ax["horiz_label"], "range": horiz_range}, "yaxis": {"title": ax["vert_label"], "range": vert_range},
+              "aspectmode": "data"}
+    return {"type": "threejs_slice", "version": 1, "plane": plane, "horiz": h, "vert": v,
+            "horiz_label": ax["horiz_label"], "vert_label": ax["vert_label"], "labels": labels,
+            "data": data_rows, "layout": layout, "objects": objects,
+            "orbit_points": orb, "orbit_projection_points": ([[float(p["gsm_re"][{"x":0,"y":1,"z":2}[h]]), float(p["gsm_re"][{"x":0,"y":1,"z":2}[v]])] for p in orb if p.get("gsm_re")] if orb else []), "now_index": now_idx if orb else 0,
+            "horiz_range": horiz_range, "vert_range": vert_range, "x_range": horiz_range, "yz_range": vert_range,
+            "p_dyn_npa": d.get("p_dyn_npa", p_dyn), "bz_gsm_nt": d.get("bz_gsm_nt", bz_nt), "r_mp_re": d.get("r_mp_re")}
+
+THREEJS_SLICE_SCRIPT = r"""
+(function(){
+  var wrap = document.getElementById('slice3d-wrap');
+  if(!wrap || !window.THREE) return;
+  var payload = JSON.parse(document.getElementById('slice3d-data').textContent);
+  window.__threejsSlicePayload = payload;
+  var THREE = window.THREE;
+  var renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(window.devicePixelRatio||1);
+  renderer.setSize(wrap.clientWidth||900, wrap.clientHeight||360);
+  renderer.setClearColor(0x05070d);
+  wrap.appendChild(renderer.domElement); renderer.domElement.id='slice3d-canvas';
+  var scene = new THREE.Scene();
+  var w = wrap.clientWidth||900, hgt = wrap.clientHeight||360;
+  var hr = payload.horiz_range, vr = payload.vert_range;
+  var cam = new THREE.OrthographicCamera(hr[0], hr[1], vr[1], vr[0], 0.1, 10);
+  cam.position.set(0, 0, 5); cam.lookAt(0, 0, 0);
+  function colorOf(c){ try{ return new THREE.Color(c); }catch(e){ return new THREE.Color(0xffffff); } }
+  function lineObj(o){
+    var geo = new THREE.BufferGeometry().setFromPoints(o.points.map(function(p){ return new THREE.Vector3(p[0], p[1], 0); }));
+    var mat = o.dash==='dash' ? new THREE.LineDashedMaterial({color: colorOf(o.color), dashSize:1, gapSize:1}) : new THREE.LineBasicMaterial({color: colorOf(o.color)});
+    var line = new THREE.Line(geo, mat); if(o.dash==='dash') line.computeLineDistances();
+    line.userData={name:o.name}; return line;
+  }
+  function fillObj(o){
+    var pts = o.points; var cx=0, cy=0; pts.forEach(function(p){ cx+=p[0]; cy+=p[1]; }); cx/=pts.length; cy/=pts.length;
+    var pos=[cx,cy,0]; var idx=[];
+    for(var i=0;i<pts.length;i++){ pos.push(pts[i][0], pts[i][1], 0); }
+    for(var i=0;i<pts.length;i++){ var a=0, b=1+i, c=1+((i+1)%pts.length); idx.push(a,b,c); }
+    var geo=new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos,3)); geo.setIndex(idx); geo.computeVertexNormals();
+    return new THREE.Mesh(geo, new THREE.MeshBasicMaterial({color: colorOf(o.color), transparent:true, opacity:o.opacity, side:THREE.DoubleSide}));
+  }
+  function textSprite(text, x, y){
+    var cv=document.createElement('canvas'); cv.width=256; cv.height=48;
+    var ctx=cv.getContext('2d'); ctx.fillStyle='#8fd7ff'; ctx.font='28px monospace'; ctx.fillText(text, 8, 34);
+    var tex=new THREE.CanvasTexture(cv); var spr=new THREE.Sprite(new THREE.SpriteMaterial({map:tex, transparent:true}));
+    spr.scale.set(8, 1.5, 1); spr.position.set(x, y, 0.1); return spr;
+  }
+  var pickables=[], nowMarker=null;
+  payload.objects.forEach(function(o){
+    if(o.type==='fill') scene.add(fillObj(o));
+    else if(o.type==='line') scene.add(lineObj(o));
+    else if(o.type==='points'){
+      var geo=new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute([].concat.apply([], o.points),3));
+      var pts=new THREE.Points(geo, new THREE.PointsMaterial({color: colorOf(o.color), size:o.size||3}));
+      pts.userData={name:o.name, customdata:o.customdata}; scene.add(pts); pickables.push(pts);
+    } else if(o.type==='marker'){
+      var mesh=new THREE.Mesh(new THREE.SphereGeometry(Math.max(0.3,(o.size||5)/10),16,12), new THREE.MeshBasicMaterial({color: colorOf(o.color)}));
+      mesh.position.set(o.point[0], o.point[1], 0); mesh.userData={name:o.name, text:o.text};
+      scene.add(mesh); pickables.push(mesh); if(o.name==='NOW_2d') nowMarker=mesh;
+    }
+  });
+  (payload.labels||[]).forEach(function(l){ scene.add(textSprite(l.text, l.position[0], l.position[1])); });
+  window.__threejsSliceScene = scene; window.__threejsSliceRenderer = renderer;
+  window.threejsSliceUpdateNow = function(idx){
+    var proj=payload.orbit_projection_points||[]; if(!proj.length||!Number.isInteger(idx)) return;
+    var q=proj[Math.max(0, Math.min(proj.length-1, idx))];
+    if(nowMarker) nowMarker.position.set(q[0], q[1], 0);
+  };
+  // NOTE: nowMarker is in plane coords; update via projected payload points if available.
+  window.setSlicePlane = function(mode){
+    var wrap2=document.getElementById('slice3d-wrap'); if(wrap2) wrap2.style.display = mode==='3d' ? 'none' : '';
+  };
+  var ray=new THREE.Raycaster(), mouse=new THREE.Vector2();
+  renderer.domElement.addEventListener('click', function(e){
+    var r=renderer.domElement.getBoundingClientRect();
+    mouse.set(((e.clientX-r.left)/r.width)*2-1, -((e.clientY-r.top)/r.height)*2+1);
+    ray.setFromCamera(mouse, cam);
+    var hits=ray.intersectObjects(pickables);
+    if(hits.length && hits[0].object.userData.customdata && hits[0].object.userData.customdata.length && window.update){
+      window.update(Number(hits[0].object.userData.customdata[0][0]));
+    }
+  });
+  function animate(){ requestAnimationFrame(animate); renderer.render(scene, cam); } animate();
+})();
+"""
+
+def build_threejs_slice_html(plane="xz", data=None, orbit=None, libration_point_gsm=None, **kw):
+    payload = build_threejs_slice(plane, data=data, orbit=orbit, libration_point_gsm=libration_point_gsm, **kw)
+    return ('<div id="slice3d-wrap" class="slice3d-wrap" style="width:100%;height:100%;min-height:300px;position:relative">'
+            f'<script type="application/json" id="slice3d-data">{json.dumps(payload)}</script>'
+            '<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>'
+            f'<script>{THREEJS_SLICE_SCRIPT}</script></div>')
