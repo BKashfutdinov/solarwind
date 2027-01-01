@@ -78,6 +78,15 @@ def _compute_ranges(scene, orb):
     else:  # auto (and any unrecognised scale): current preset, widened only
         x_range = _axis_range_from_orbit(orb, preset_x)
         yz_range = _yz_range_from_orbit(orb, preset_yz)
+    # scene_range_re is a radius floor for X (presets pair it with
+    # x_range_re, e.g. 280 -> (-280, 280)); honour it even when no
+    # explicit x_range_re was supplied, so Earth/orbit are never clipped.
+    sr = scene.get("scene_range_re")
+    if sr:
+        try: sr = float(sr)
+        except Exception: sr = None
+        if sr and sr > 0:
+            x_range = (min(x_range[0], -sr), max(x_range[1], sr))
     if orb:
         x_range = _axis_range_from_orbit(orb, x_range)
         yz_range = _yz_range_from_orbit(orb, yz_range)
@@ -110,13 +119,24 @@ def build_threejs_scene(scene):
         if obj: objects.append(obj)
     objects.append(_line("dipole_axis", [[0, 0, -1.5], [0, 0, 1.5]], "#ffffff", 2, "dash", "dipole"))
     meta = scene.get("field_line_meta", []); seen_open = seen_closed = False
+    _open_palette = ["#ff8c1a", "#ffb347", "#ff6a00", "#ffd166"]
+    _closed_palette = ["#2fd67e", "#4fc3f7", "#00e5ff", "#b388ff"]
+    _open_idx = _closed_idx = 0
     for i, line in enumerate(scene.get("field_lines", [])):
+        if not line or len(line) < 2:
+            continue  # a <2-point trace cannot be drawn as a line
         m = meta[i] if i < len(meta) else {}
         is_open = bool(m.get("open")); show = (is_open and not seen_open) or (not is_open and not seen_closed)
-        if is_open: seen_open = True
-        else: seen_closed = True
+        if is_open: seen_open = True; colour = _open_palette[_open_idx % len(_open_palette)]; _open_idx += 1
+        else: seen_closed = True; colour = _closed_palette[_closed_idx % len(_closed_palette)]; _closed_idx += 1
+        # Distinct colour per line (open vs closed palettes), not one
+        # shared colour that blends with the bow-shock/magnetopause surfaces.
         objects.append(_line("Open field lines" if is_open else "Closed field lines",
-                             line, m.get("color", "cyan"), 2, m.get("dash", "solid"), "field_line", show))
+                             line, colour, 2, m.get("dash", "solid"), "field_line", show))
+    if len(orb) >= 2:
+        # Unconditional visible polyline through *all* orbit points
+        # (past/future/segment splits below are overlays, not the track).
+        objects.append(_line("orbit_line", [p["gsm_re"] for p in orb], "#ff2fd6", 3, "solid", "orbit", False))
     kind = scene.get("orbit_kind", "")
     if kind in ("l1_transfer", "libration_transfer"):
         objects.append(_line("transfer_phase", [p["gsm_re"] for p in orb], "#ff8c1a", 3, "dash", "orbit", True))
@@ -199,12 +219,13 @@ def build_threejs_scene(scene):
     contours = {}
     for key in ("slice_xz", "slice_xy", "slice_yz"):
         if key in scene: contours[key] = scene[key]
+    _cam_scale = max(abs(x_range[1] - x_range[0]), abs(yz_range[1] - yz_range[0]), 10.0) / 2.0
     return {"type": "threejs", "version": 1, "title": layout["title"], "data": data, "layout": layout,
             "objects": objects, "contours": contours, "orbit_points": orb,
             "now_index": now_idx, "now": (next((o for o in objects if o["name"] == "NOW"), None) if orb else None),
             "velocity": next((o for o in objects if o["name"] == "velocity"), None),
             "x_range": list(x_range), "yz_range": list(yz_range),
-            "camera": {"position": [1.5, 1.5, 1.0], "eye": {"x": 1.5, "y": 1.5, "z": 1.0}}}
+            "camera": {"position": [1.5 * _cam_scale, 1.5 * _cam_scale, 1.0 * _cam_scale], "eye": {"x": 1.5, "y": 1.5, "z": 1.0}}}
 
 THREEJS_SCRIPT = r"""
 (function(){
@@ -220,10 +241,14 @@ THREEJS_SCRIPT = r"""
   wrap.appendChild(renderer.domElement);
   renderer.domElement.id = 'threejs-canvas';
   var scene = new THREE.Scene();
+  // Lights: MeshPhongMaterial surfaces are black without lights.
+  scene.add(new THREE.AmbientLight(0xffffff, 0.65));
+  var _sun = new THREE.DirectionalLight(0xffffff, 1.2); _sun.position.set(50, 50, 35); scene.add(_sun);
   var camera = new THREE.PerspectiveCamera(50, (wrap.clientWidth||600)/(wrap.clientHeight||400), 0.1, 2000);
   var eye = (payload.layout && payload.layout.scene && payload.layout.scene.camera && payload.layout.scene.camera.eye) || {x:1.5,y:1.5,z:1.0};
   var scale = Math.max(Math.abs(payload.x_range[1]-payload.x_range[0]), Math.abs(payload.yz_range[1]-payload.yz_range[0]), 10) / 2;
   camera.position.set(eye.x*scale, eye.y*scale, eye.z*scale);
+  camera.lookAt(0, 0, 0);
   var groups = {}; var pickables = []; var nowMarker=null, velLine=null, velLineObj=null;
   function groupFor(layer){ if(!groups[layer]){ groups[layer]=new THREE.Group(); groups[layer].name=layer; scene.add(groups[layer]); } return groups[layer]; }
   function colorOf(c){ try{ return new THREE.Color(c); }catch(e){ return new THREE.Color(0xffffff); } }
