@@ -289,31 +289,27 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 let scene=JSON.parse(document.getElementById('scene-data').textContent);
 let orb=scene.orbit||[];
 let idx=parseInt(document.getElementById('scrub').value,10), timer=null, sliceMode='xz';
-function setPlane(mode){{ sliceMode=mode; const sel=document.getElementById('plane-selector'); if(sel) sel.value=mode;
+async function rebuildSlice(mode){{ if(mode==='3d'){{ document.getElementById('slice2d').style.display='none'; return; }}
+ document.getElementById('slice2d').style.display='';
+ if(window.__threejsSliceRenderer){{ try{{ window.__threejsSliceRenderer.dispose(); }}catch(e){{}} }} window.__threejsSliceRenderer=null;
+ try{{ const r=await fetch('/api/cross-section?plane='+encodeURIComponent(mode)+'&orbit='+encodeURIComponent(JSON.stringify(scene.orbit||[]))); if(!r.ok) throw new Error('HTTP '+r.status); const d=await r.json();
+ if(!d.threejs) return; window.__threejsSlicePayload=d.threejs;
+ var wrap=document.getElementById('slice2d'); wrap.innerHTML='';
+ var inner=document.createElement('div'); inner.id='slice3d-wrap'; inner.className='slice3d-wrap';
+ inner.style.cssText='width:100%;height:100%;min-height:300px;position:relative'; wrap.appendChild(inner);
+ var rb=document.createElement('button'); rb.id='reset-slice-view'; rb.type='button'; rb.title='Reset view';
+ rb.style.cssText='position:absolute;top:8px;right:8px;z-index:10'; rb.textContent='Reset view'; inner.appendChild(rb);
+ var rb2=document.createElement('button'); rb2.id='reset-2d-view'; rb2.type='button'; rb2.title='Reset view';
+ rb2.style.cssText='position:absolute;top:8px;right:110px;z-index:10'; rb2.textContent='Reset'; inner.appendChild(rb2);
+ var scr=document.createElement('script'); scr.type='application/json'; scr.id='slice3d-data'; scr.textContent=JSON.stringify(d.threejs); wrap.appendChild(scr);
+ var src=document.createElement('script'); src.src='https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js';
+ src.onload=function(){{ var s=document.createElement('script'); s.textContent=window.__threejsSliceScript||''; wrap.appendChild(s); if(window.threejsSliceUpdateNow) threejsSliceUpdateNow(idx); }};
+ wrap.appendChild(src);
+ }}catch(e){{ console.error('slice refetch failed',e); }} }}
+async function setPlane(mode){{ sliceMode=mode; const sel=document.getElementById('plane-selector'); if(sel) sel.value=mode;
  const sceneWrap=document.getElementById('scene-wrap'); if(sceneWrap) sceneWrap.style.display='';
  if(mode==='3d'){{ document.getElementById('slice2d').style.display='none'; return; }}
- document.getElementById('slice2d').style.display='';
- {{
-   // Rebuild the Three.js slice for the new plane (do not just hide/show SVG
-   // groups): fresh renderer, orthographic camera, pan/zoom handlers and
-   // reset view are re-created by THREEJS_SLICE_SCRIPT on the new canvas.
-   if(window.__threejsSliceRenderer){ try{{ window.__threejsSliceRenderer.dispose(); }}catch(e){{} } }
-   fetch('/api/cross-section?plane='+encodeURIComponent(mode)+'&orbit='+encodeURIComponent(JSON.stringify(scene.orbit||[]))).then(r=>r.json()).then(d=>{{
-     if(!d.threejs) return;
-     window.__threejsSlicePayload=d.threejs;
-     var wrap=document.getElementById('slice2d'); wrap.innerHTML='';
-     var inner=document.createElement('div'); inner.id='slice3d-wrap'; inner.className='slice3d-wrap';
-     inner.style.cssText='width:100%;height:100%;min-height:300px;position:relative'; wrap.appendChild(inner);
-     var rb=document.createElement('button'); rb.id='reset-slice-view'; rb.type='button'; rb.title='Reset view';
-     rb.style.cssText='position:absolute;top:8px;right:8px;z-index:10'; rb.textContent='Reset view'; inner.appendChild(rb);
-     var rb2=document.createElement('button'); rb2.id='reset-2d-view'; rb2.type='button'; rb2.title='Reset view';
-     rb2.style.cssText='position:absolute;top:8px;right:110px;z-index:10'; rb2.textContent='Reset'; inner.appendChild(rb2);
-     var scr=document.createElement('script'); scr.type='application/json'; scr.id='slice3d-data'; scr.textContent=JSON.stringify(d.threejs); wrap.appendChild(scr);
-     var src=document.createElement('script'); src.src='https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js';
-     src.onload=function(){{ var s=document.createElement('script'); s.textContent=window.__threejsSliceScript||''; wrap.appendChild(s); if(window.threejsSliceUpdateNow) threejsSliceUpdateNow(idx); }};
-     wrap.appendChild(src);
-   }}).catch(()=>{{}}); }}
- renderOrbitPoints2D(); bindOrbitPoints2D(); update(idx);}}
+ await rebuildSlice(mode); renderOrbitPoints2D(); bindOrbitPoints2D(); update(idx); }}
 function fmtTime(iso){{try{{const d=new Date(iso); return String(d.getUTCHours()).padStart(2,'0')+':'+String(d.getUTCMinutes()).padStart(2,'0')+':'+String(d.getUTCSeconds()).padStart(2,'0')+' UTC';}}catch(e){{return iso;}}}}
 function gd(){{return document.getElementById('threejs-wrap');}}
 let localView='local';
@@ -379,7 +375,8 @@ function syncControlsFromResponse(d){{const preset=d.tle_preset||'vanguard'; con
  const eo=document.getElementById('ephemeris-option'); if(eo) eo.textContent=d.ephemeris_label||preset||'TLE';}}
 async function rebuildFigure(params){{try{{const fr=await fetch('/api/figure?' +params); if(!fr.ok) throw new Error('HTTP '+fr.status); const f=await fr.json();
  const wrap=document.getElementById('scene-wrap'); if(!wrap) return;
- if(f.threejs && window.__threejsPayload){{ window.__threejsPayload=f.threejs; }}
+ if(window.__threejsRenderer){{ try{{ window.__threejsRenderer.dispose(); }}catch(e){{}} }} window.__threejsRenderer=null; window.__threejsOrbitControls=null;
+ if(f.threejs){{ window.__threejsPayload=f.threejs; }}
  if(f.figure_html){{ wrap.innerHTML=f.figure_html; }}
 }}catch(e){{console.error('figure refetch failed',e);}}}}
 async function refetch(params){{try{{const resp=await fetch('/api/scene?' +params); if(!resp.ok) throw new Error('HTTP '+resp.status); const d=await resp.json();
@@ -393,7 +390,7 @@ async function refetch(params){{try{{const resp=await fetch('/api/scene?' +param
  document.getElementById('m-time').textContent=fmtTime(d.timestamp_utc);
  const scrub=document.getElementById('scrub'); scrub.max=Math.max(orb.length-1,0); scrub.value=0;
  if(timer){{clearInterval(timer); timer=null; playing=false;}}
- syncControlsFromResponse(d); await rebuildFigure(params); bindThreejsOrbit(); renderOrbitPoints2D(); bindOrbitPoints2D(); update(0);}}catch(e){{console.error('refetch failed',e); const st=document.getElementById('status'); if(st) st.textContent='Error: '+e.message;}}}}
+ syncControlsFromResponse(d); await rebuildFigure(params); await rebuildSlice(sliceMode); bindThreejsOrbit(); renderOrbitPoints2D(); bindOrbitPoints2D(); update(0);}}catch(e){{console.error('refetch failed',e); const st=document.getElementById('status'); if(st) st.textContent='Error: '+e.message;}}}}
 document.getElementById('btn-refresh').addEventListener('click',()=>refetch(currentParams()));
 function currentParams(){{const sel=document.getElementById('orbit-selector'); const preset=sel?sel.value:(scene.tle_preset||'vanguard');
  const wsel=document.getElementById('window-selector'); let w=wsel?wsel.value:String(scene.window_min||30);

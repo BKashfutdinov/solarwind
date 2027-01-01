@@ -78,15 +78,8 @@ def _compute_ranges(scene, orb):
     else:  # auto (and any unrecognised scale): current preset, widened only
         x_range = _axis_range_from_orbit(orb, preset_x)
         yz_range = _yz_range_from_orbit(orb, preset_yz)
-    # scene_range_re is a radius floor for X (presets pair it with
-    # x_range_re, e.g. 280 -> (-280, 280)); honour it even when no
-    # explicit x_range_re was supplied, so Earth/orbit are never clipped.
-    sr = scene.get("scene_range_re")
-    if sr:
-        try: sr = float(sr)
-        except Exception: sr = None
-        if sr and sr > 0:
-            x_range = (min(x_range[0], -sr), max(x_range[1], sr))
+    # scene_range_re alone must not force a symmetric X floor: presets are
+    # asymmetric (lunar (-75, 25)); the base/widening above already covers it.
     if orb:
         x_range = _axis_range_from_orbit(orb, x_range)
         yz_range = _yz_range_from_orbit(orb, yz_range)
@@ -289,11 +282,16 @@ THREEJS_SCRIPT = r"""
       if(obj.dash==='dash') line.computeLineDistances();
       line.userData={name:obj.name}; g.add(line); if(obj.name==='velocity'){ velLineObj=line; }
     } else if(obj.type==='points'){
-      var geo=new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.Float32BufferAttribute([].concat.apply([], obj.points),3));
-      var points=new THREE.Points(geo, new THREE.PointsMaterial({color:colorOf(obj.color), size:obj.size||4, sizeAttenuation:true}));
-      points.userData={name:obj.name, customdata:obj.customdata};
-      g.add(points); pickables.push(points);
+      // Small white sphere markers only (no big THREE.Points dots): one
+      // sphere per point, radius scaled by the scene range via obj.size
+      // (100/span, capped 0.3..2.0; radius = size/10 RE).
+      var radius=Math.max(0.03, (obj.size||1)/10);
+      obj.points.forEach(function(pt, pi){
+        var mesh=new THREE.Mesh(new THREE.SphereGeometry(radius,12,8), new THREE.MeshBasicMaterial({color:0xffffff}));
+        mesh.position.set(pt[0], pt[1], pt[2]);
+        mesh.userData={name:obj.name, customdata:(obj.customdata&&obj.customdata[pi])||null, index:pi};
+        g.add(mesh); pickables.push(mesh);
+      });
     } else if(obj.type==='marker'){
       var mesh=new THREE.Mesh(new THREE.SphereGeometry(obj.size/10||0.5,16,12), new THREE.MeshBasicMaterial({color:colorOf(obj.color)}));
       mesh.position.set(obj.point[0], obj.point[1], obj.point[2]);
@@ -344,7 +342,7 @@ THREEJS_SCRIPT = r"""
     ray.setFromCamera(mouse, camera);
     var hits=ray.intersectObjects(pickables);
     if(hits.length && hits[0].object.userData.customdata && hits[0].object.userData.customdata.length){
-      var idx=Number(hits[0].object.userData.customdata[0][0]); if(Number.isInteger(idx) && window.update) window.update(idx);
+      var cd=hits[0].object.userData.customdata; var idx=Number(cd && cd[0]); if(Number.isInteger(idx) && window.update) window.update(idx);
     }
   });
   window.__threejsOrbitControlsUpdate = function(){ if(window.__threejsOrbitControls) window.__threejsOrbitControls.update(); };
@@ -592,9 +590,15 @@ THREEJS_SLICE_SCRIPT = r"""
     if(o.type==='fill') scene.add(fillObj(o));
     else if(o.type==='line') scene.add(lineObj(o));
     else if(o.type==='points'){
-      var geo=new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute([].concat.apply([], o.points),3));
-      var pts=new THREE.Points(geo, new THREE.PointsMaterial({color: colorOf(o.color), size:o.size||3}));
-      pts.userData={name:o.name, customdata:o.customdata}; scene.add(pts); pickables.push(pts);
+      // Small white sphere markers only (no big THREE.Points dots): one
+      // sphere per projected point, radius scaled by range via o.size.
+      var radius=Math.max(0.03, (o.size||1)/10);
+      o.points.forEach(function(pt, pi){
+        var mesh=new THREE.Mesh(new THREE.SphereGeometry(radius,12,8), new THREE.MeshBasicMaterial({color:0xffffff}));
+        mesh.position.set(pt[0], pt[1], 0);
+        mesh.userData={name:o.name, customdata:(o.customdata&&o.customdata[pi])||null, index:pi};
+        scene.add(mesh); pickables.push(mesh);
+      });
     } else if(o.type==='marker'){
       var mesh=new THREE.Mesh(new THREE.SphereGeometry(Math.max(0.3,(o.size||5)/10),16,12), new THREE.MeshBasicMaterial({color: colorOf(o.color)}));
       mesh.position.set(o.point[0], o.point[1], 0); mesh.userData={name:o.name, text:o.text};
@@ -636,8 +640,8 @@ THREEJS_SLICE_SCRIPT = r"""
     mouse.set(((e.clientX-r.left)/r.width)*2-1, -((e.clientY-r.top)/r.height)*2+1);
     ray.setFromCamera(mouse, cam);
     var hits=ray.intersectObjects(pickables);
-    if(hits.length && hits[0].object.userData.customdata && hits[0].object.userData.customdata.length && window.update){
-      window.update(Number(hits[0].object.userData.customdata[0][0]));
+    if(hits.length && hits[0].object.userData.customdata && window.update){
+      window.update(Number(hits[0].object.userData.customdata[0]));
     }
   });
   window.rebuildThreejsSlice = function(newPayload){ window.__threejsSlicePayload = newPayload; };
