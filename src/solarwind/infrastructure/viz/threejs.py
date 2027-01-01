@@ -157,10 +157,10 @@ def build_threejs_scene(scene):
     run = []
     for p in orb:
         if run and run[-1]["regime"] != p["regime"]: 
-            if len(run) >= 2: objects.append(_line(f"orbit_segment_{run[0]['regime']}", [q["gsm_re"] for q in run], REGIME_COLORS.get(run[0]["regime"], "yellow"), 3))
+            if len(run) >= 2: objects.append(_line(f"orbit_segment_{run[0]['regime']}", [q["gsm_re"] for q in run], REGIME_COLORS.get(run[0]["regime"], "yellow"), 3, "solid", "orbit"))
             run = []
         run.append(p)
-    if len(run) >= 2: objects.append(_line(f"orbit_segment_{run[0]['regime']}", [q["gsm_re"] for q in run], REGIME_COLORS.get(run[0]["regime"], "yellow"), 3))
+    if len(run) >= 2: objects.append(_line(f"orbit_segment_{run[0]['regime']}", [q["gsm_re"] for q in run], REGIME_COLORS.get(run[0]["regime"], "yellow"), 3, "solid", "orbit"))
     now_idx = 0
     if orb:
         objects.append(_points("orbit_points", [p["gsm_re"] for p in orb], "rgba(255,255,255,0.9)", _orbit_point_size(x_range, yz_range), "orbit",
@@ -274,6 +274,7 @@ THREEJS_SCRIPT = r"""
   payload.objects.forEach(function(obj){
     var g=groupFor(obj.layer||obj.name);
     if(obj.type==='surface'){ g.add(surface(obj)); }
+    else if(obj.type==='fill'){ var mesh=new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({color:colorOf(obj.color), transparent:true, opacity:obj.opacity, side:THREE.DoubleSide})); g.add(mesh); }
     else if(obj.type==='line'){
       var pts=obj.points.map(function(p){ return new THREE.Vector3(p[0],p[1],p[2]); });
       var geo=new THREE.BufferGeometry().setFromPoints(pts);
@@ -321,7 +322,7 @@ THREEJS_SCRIPT = r"""
       line.name='threejs-velocity-line'; vg.add(line);
     }
   };
-  window.threejsSetLayer = function(layer, visible){ var g=groups[layer]; if(g) g.visible=!!visible; };
+  window.threejsSetLayer = function(layer, visible){ var key=layer; if(key==='dipole_axis') key='dipole'; if(key==='field_lines') key='field_line'; if(key==='field_line') key='field_line'; var g=groups[key]; if(g) g.visible=!!visible; if(window.threejsSetSliceLayer) window.threejsSetSliceLayer(layer, visible); };
   window.setThreejsRange = function(x_range, yz_range){
     payload.x_range=x_range; payload.yz_range=yz_range;
     if(payload.layout && payload.layout.scene){
@@ -334,6 +335,7 @@ THREEJS_SCRIPT = r"""
     camera.position.set(eye.x*s, eye.y*s, eye.z*s);
     camera.lookAt(0,0,0);
   };
+  window.__applyThreejsLayers = function(){ if(window.__layerState){ Object.keys(window.__layerState).forEach(function(k){ if(window.threejsSetLayer) window.threejsSetLayer(k, window.__layerState[k]); }); } };
   var ray=new THREE.Raycaster(); var mouse=new THREE.Vector2();
   renderer.domElement.addEventListener('click', function(e){
     if(window.__sliceLastDragMoved && window.__sliceLastDragMoved>5) return;
@@ -381,7 +383,7 @@ def _slice_xy_pairs(d, horiz, vert):
 def _slice_fill(name, pts2, color, opacity, layer=None):
     return {"name": name, "type": "fill", "layer": layer or name, "color": color, "opacity": opacity, "points": pts2, "showlegend": False}
 
-def build_threejs_slice(plane="xz", data=None, orbit=None, libration_point_gsm=None, p_dyn=None, bz_nt=None):
+def build_threejs_slice(plane="xz", data=None, orbit=None, libration_point_gsm=None, p_dyn=None, bz_nt=None, reference_orbits=None):
     if plane not in PLANE_AXES:
         raise ValueError(f"plane must be one of {tuple(PLANE_AXES)}, got {plane!r}")
     ax = PLANE_AXES[plane]; h, v = ax["horiz"], ax["vert"]
@@ -436,6 +438,19 @@ def build_threejs_slice(plane="xz", data=None, orbit=None, libration_point_gsm=N
         idx = {"x": 0, "y": 1, "z": 2}[h]; idxv = {"x": 0, "y": 1, "z": 2}[v]
         objects.append({"name": "libration_point_gsm", "type": "marker", "layer": "reference_orbits", "color": "#ffd166", "size": 7, "point": [float(lib[idx]), float(lib[idxv])], "text": f"L1/L2 {lib[0]:.1f} R_E"})
 
+    # Dipole axis: Z axis. In xz/yz it is the vertical axis; in xy it
+    # projects to a point at the origin.
+    if v == "z":
+        objects.append(_line("dipole_axis", [[0.0, -1.5], [0.0, 1.5]], "#ffffff", 2, "dash", "dipole"))
+    else:
+        objects.append({"name": "dipole_axis", "type": "marker", "layer": "dipole", "color": "#ffffff", "size": 5, "point": [0.0, 0.0], "text": "Dipole axis (Z, out of plane)"})
+    # Reference orbits projected onto this plane (dashed rings / tracks).
+    _ref = reference_orbits or (data or {}).get("reference_orbits") or []
+    _hi, _vi = {"x": 0, "y": 1, "z": 2}[h], {"x": 0, "y": 1, "z": 2}[v]
+    for _r in _ref:
+        _pts = _r.get("points") or []
+        if len(_pts) >= 2 and all(len(pt) > max(_hi, _vi) for pt in _pts):
+            objects.append(_line(f"reference_{_r.get('id', 'orbit')}", [[float(pt[_hi]), float(pt[_vi])] for pt in _pts], "grey", 1, "dash", "reference_orbits"))
     # Characteristic plane points: expected n, V, Bz and regime from the
     # local model (drivers/local_environment).  Rendered as markers +
     # text labels so the slice shows the values, not just boundaries.
@@ -587,9 +602,11 @@ THREEJS_SLICE_SCRIPT = r"""
     spr.scale.set(8, 1.5, 1); spr.position.set(x, y, 0.1); return spr;
   }
   var pickables=[], nowMarker=null, velLine2d=null;
+  var sliceGroups={}; function sliceGroupFor(layer){ if(!sliceGroups[layer]){ sliceGroups[layer]=new THREE.Group(); sliceGroups[layer].name=layer; scene.add(sliceGroups[layer]); } return sliceGroups[layer]; }
   payload.objects.forEach(function(o){
-    if(o.type==='fill') scene.add(fillObj(o));
-    else if(o.type==='line') scene.add(lineObj(o));
+    var sg=sliceGroupFor(o.layer||o.name);
+    if(o.type==='fill') sg.add(fillObj(o));
+    else if(o.type==='line') sg.add(lineObj(o));
     else if(o.type==='points'){
       // Small white sphere markers only (no big THREE.Points dots): one
       // sphere per projected point, radius scaled by range via o.size.
@@ -598,18 +615,21 @@ THREEJS_SLICE_SCRIPT = r"""
         var mesh=new THREE.Mesh(new THREE.SphereGeometry(radius,12,8), new THREE.MeshBasicMaterial({color:0xffffff}));
         mesh.position.set(pt[0], pt[1], 0);
         mesh.userData={name:o.name, customdata:(o.customdata&&o.customdata[pi])||null, index:pi};
-        scene.add(mesh); pickables.push(mesh);
+        sg.add(mesh); pickables.push(mesh);
       });
     } else if(o.type==='marker'){
       var mesh=new THREE.Mesh(new THREE.SphereGeometry(Math.max(0.3,(o.size||5)/10),16,12), new THREE.MeshBasicMaterial({color: colorOf(o.color)}));
       mesh.position.set(o.point[0], o.point[1], 0); mesh.userData={name:o.name, text:o.text};
-      scene.add(mesh); pickables.push(mesh); if(o.name==='NOW_2d') nowMarker=mesh;
+      sg.add(mesh); pickables.push(mesh); if(o.name==='NOW_2d') nowMarker=mesh;
     }
   });
   (payload.labels||[]).forEach(function(l){ scene.add(textSprite(l.text, l.position[0], l.position[1])); });
   // Characteristic-point labels (n, V, Bz, regime) next to their markers.
   (payload.characteristic_points||[]).forEach(function(cp){ if(cp.point && cp.name){ var lbl=cp.name+': n='+(cp.n_cm3===null||cp.n_cm3===undefined?'—':cp.n_cm3)+' V='+(cp.v_kms===null||cp.v_kms===undefined?'—':cp.v_kms)+' Bz='+(cp.bz_nt===undefined?'—':cp.bz_nt)+' '+cp.regime; scene.add(textSprite(lbl, cp.point[0]+0.6, cp.point[1]+0.6)); } });
   window.__threejsSliceScene = scene; window.__threejsSliceRenderer = renderer;
+  window.__threejsSliceGroups = sliceGroups;
+  window.threejsSetSliceLayer = function(layer, visible){ var key=layer; if(key==='dipole_axis') key='dipole'; if(key==='field_lines') key='field_line'; var g=sliceGroups[key]; if(g) g.visible=!!visible; };
+  if(window.__layerState){ Object.keys(window.__layerState).forEach(function(k){ window.threejsSetSliceLayer(k, window.__layerState[k]); }); }
   window.threejsSliceUpdateNow = function(idx){
     var proj=payload.orbit_projection_points||[]; if(!proj.length||!Number.isInteger(idx)) return;
     var i=Math.max(0, Math.min(proj.length-1, idx));
