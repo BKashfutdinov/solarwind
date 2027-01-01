@@ -346,7 +346,8 @@ THREEJS_SCRIPT = r"""
     }
   });
   window.__threejsOrbitControlsUpdate = function(){ if(window.__threejsOrbitControls) window.__threejsOrbitControls.update(); };
-  function animate(){ requestAnimationFrame(animate); if(window.__threejsOrbitControls) window.__threejsOrbitControls.update(); renderer.render(scene, camera); }
+  var _generation=window.__threejsGeneration||0;
+  function animate(){ if(window.__threejsGeneration!==_generation) return; requestAnimationFrame(animate); if(window.__threejsOrbitControls) window.__threejsOrbitControls.update(); renderer.render(scene, camera); }
   animate();
   if(payload.now_index!==undefined) window.threejsUpdateNow(payload.now_index);
 })();

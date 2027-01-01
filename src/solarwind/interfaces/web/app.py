@@ -375,9 +375,26 @@ function syncControlsFromResponse(d){{const preset=d.tle_preset||'vanguard'; con
  const eo=document.getElementById('ephemeris-option'); if(eo) eo.textContent=d.ephemeris_label||preset||'TLE';}}
 async function rebuildFigure(params){{try{{const fr=await fetch('/api/figure?' +params); if(!fr.ok) throw new Error('HTTP '+fr.status); const f=await fr.json();
  const wrap=document.getElementById('scene-wrap'); if(!wrap) return;
- if(window.__threejsRenderer){{ try{{ window.__threejsRenderer.dispose(); }}catch(e){{}} }} window.__threejsRenderer=null; window.__threejsOrbitControls=null;
+ // Supersede any previous animate() loop, then dispose the old renderer/controls.
+ window.__threejsGeneration=(window.__threejsGeneration||0)+1;
+ if(window.__threejsOrbitControls && window.__threejsOrbitControls.dispose){{ try{{ window.__threejsOrbitControls.dispose(); }}catch(e){{}} }}
+ if(window.__threejsRenderer){{ try{{ window.__threejsRenderer.dispose(); }}catch(e){{}} }}
+ window.__threejsRenderer=null; window.__threejsOrbitControls=null; window.__threejsScene=null; window.__threejsCamera=null; window.__threejsGroups=null;
  if(f.threejs){{ window.__threejsPayload=f.threejs; }}
- if(f.figure_html){{ wrap.innerHTML=f.figure_html; }}
+ if(f.figure_html){{   // innerHTML-inserted script elements never execute; replace the fragment,
+   // then re-append every script via appendChild (which executes them in
+   // order) so the new Three.js scene rebuilds from the new /api/figure payload.
+   var scripts=wrap.querySelectorAll('script');
+   var toRun=[];
+   scripts.forEach(function(s){{ var ns=document.createElement('script');
+     if(s.getAttribute('src')) ns.setAttribute('src', s.getAttribute('src'));
+     if(s.getAttribute('type')) ns.setAttribute('type', s.getAttribute('type'));
+     if(s.textContent) ns.textContent=s.textContent;
+     if(s.getAttribute('id')) ns.setAttribute('id', s.getAttribute('id'));
+     toRun.push(ns); }});
+   scripts.forEach(function(s){{ s.remove(); }});
+   toRun.forEach(function(ns){{ wrap.appendChild(ns); }});
+ }}
 }}catch(e){{console.error('figure refetch failed',e);}}}}
 async function refetch(params){{try{{const resp=await fetch('/api/scene?' +params); if(!resp.ok) throw new Error('HTTP '+resp.status); const d=await resp.json();
  scene=d; orb=d.orbit||[]; idx=0;
@@ -396,7 +413,7 @@ function currentParams(){{const sel=document.getElementById('orbit-selector'); c
  const wsel=document.getElementById('window-selector'); let w=wsel?wsel.value:String(scene.window_min||30);
  if(LONG_ORBITS.includes(preset) && !['1440','4320','7200'].includes(w)) w='1440';
  if(!LONG_ORBITS.includes(preset) && ['1440','4320','7200'].includes(w)) w='30';
- const sc=document.getElementById('scale-switch'); const sa=document.getElementById('show_all_orbits'); const q='tle_preset='+encodeURIComponent(preset)+'&window_minutes='+w; return (sc? q+'&scale='+encodeURIComponent(sc.value) : q) + (sa&&sa.checked?'&show_all_orbits=true':'');}}
+ const sc=document.getElementById('scale-switch'); const sa=document.getElementById('show_all_orbits'); const q='orbit='+encodeURIComponent(preset)+'&tle_preset='+encodeURIComponent(preset)+'&window_minutes='+encodeURIComponent(w); return (sc? q+'&scale='+encodeURIComponent(sc.value) : q) + (sa&&sa.checked?'&show_all_orbits=true':'');}}
 function syncWindowForOrbit(){{const sel=document.getElementById('orbit-selector'); const preset=sel?sel.value:(scene.tle_preset||'vanguard');
  const wsel=document.getElementById('window-selector');
  if(LONG_ORBITS.includes(preset)){{ if(wsel && !['1440','4320','7200'].includes(wsel.value)) wsel.value='1440'; }}
@@ -404,8 +421,11 @@ function syncWindowForOrbit(){{const sel=document.getElementById('orbit-selector
  const scale=document.getElementById('scale-switch'); if(scale) scale.value=(preset==='halo'||preset==='libration_transfer'||preset==='l1_halo'||preset==='l1_transfer'||preset==='l2_halo')?'l1':preset==='eml1_halo'?'lunar':preset==='lunar_transfer'?'lunar':'auto';}}
 document.getElementById('orbit-selector').addEventListener('change',()=>{{syncWindowForOrbit(); refetch(currentParams());}});
 document.getElementById('window-selector').addEventListener('change',()=>refetch(currentParams()));
-document.getElementById('scale-switch').addEventListener('change',e=>{{const mode=e.target.value;
- const _presetX=scene.x_range_re||[-25,25], _presetY=scene.yz_range_re||[-25,25];
+document.getElementById('scale-switch').addEventListener('change',async e=>{{const mode=e.target.value;
+ // Reload /api/scene + /api/figure (refetch -> rebuildFigure, disposing
+ // the old renderer) with the new scale, then re-range the rebuilt scene.
+ await refetch(currentParams());
+ const _presetX=(window.__threejsPayload&&window.__threejsPayload.x_range)||scene.x_range_re||[-25,25], _presetY=(window.__threejsPayload&&window.__threejsPayload.yz_range)||scene.yz_range_re||[-25,25];
  let rng=mode==='l1'?[[-280,280],[-65,65]]:mode==='lunar'?[[-75,25],[-65,65]]:mode==='near'||mode==='leo'?[[-20,20],[-20,20]]:[_presetX,_presetY];
  if(mode==='l1'){{ rng[0]=[Math.min(rng[0][0],_presetX[0]), Math.max(rng[0][1],_presetX[1])]; rng[1]=[Math.min(rng[1][0],_presetY[0]), Math.max(rng[1][1],_presetY[1])]; }}
  // All scales: widen base to orbit extent +45 (never shrink) so L1 +235 is never clipped
