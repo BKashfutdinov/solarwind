@@ -74,6 +74,11 @@ def _build_serialized_scene(n_lines=8, tle_preset=None, orbit=None, window_minut
                             window_min=None, window_hours=None, orbit_kind=None, scale=None, show_all_orbits=None):
     preset, wm, wh, _scale = _resolve_scene_params(tle_preset, orbit, window_minutes, window_min, window_hours, scale, show_all_orbits)
     kind = orbit_preset(preset)["kind"]
+    # Accept a preset id (e.g. l1_halo / iss / low_inclination) as orbit_kind:
+    # normalise it to that preset's kind, so the UI's exact preset ids work
+    # wherever a kind is expected. Unknown values still 422.
+    if orbit_kind is not None and orbit_kind in ORBIT_PRESETS:
+        orbit_kind = orbit_preset(orbit_kind)["kind"]
     if orbit_kind is not None and orbit_kind not in ("tle", "lunar_transfer", "libration_transfer", "halo", "l1_transfer", "l1_halo", "l2_halo", "eml1_halo"):
         raise HTTPException(status_code=422, detail="orbit_kind must be one of tle/lunar_transfer/libration_transfer/halo")
     if orbit_kind is not None and orbit_kind != kind:
@@ -182,6 +187,12 @@ def _cockpit_html(scene):
     pdisp = _disp(scene.get("p_dyn_npa"), "%.2f"); rmdisp = _disp(scene.get("r_mp_re"), "%.1f")
     bzdisp = _disp(scene.get("bz_gsm_nt"), "%+.1f"); dtdisp = _disp(scene.get("dst_nt", 0), "%.1f")
     badge_esc = html.escape(badge); badge_cls_esc = html.escape(badge_cls); pdisp_esc = html.escape(pdisp); rmdisp_esc = html.escape(rmdisp); bzdisp_esc = html.escape(bzdisp); dtdisp_esc = html.escape(dtdisp)
+    # UI options are generated from ORBIT_PRESETS (exact preset ids, in
+    # catalog order) so the select can never drift from /api/scene
+    # validation (e.g. iss, not iss_leo; low_inclination, not low).
+    orbit_options = "".join(
+        f'<option value="{html.escape(pid)}"{ " selected" if scene.get("tle_preset")==pid else ""}>{html.escape(ORBIT_PRESETS[pid]["label"])}</option>'
+        for pid in ORBIT_PRESETS)
     pdyn_esc = html.escape(str(scene.get("p_dyn_npa"))); rmp_esc = html.escape(str(scene.get("r_mp_re"))); bz_esc = html.escape(str(scene.get("bz_gsm_nt"))); dst_esc = html.escape(str(scene.get("dst_nt", 0))); time_esc = html.escape(_fmt_timestamp_utc(scene.get("timestamp_utc", ""))); initial_time_esc = html.escape(initial_time); regime_esc = html.escape(str(now_p.get("regime", "")))
     return f"""<!DOCTYPE html>
 <html><head><meta charset="utf-8"><meta name='viewport' content='width=device-width, initial-scale=1, viewport-fit=cover'><title>Telemetry Cockpit</title>
@@ -225,17 +236,7 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 <button id="btn-refresh">Refresh</button></div>
 <div class="header-row-2" aria-label="Metrics"><span class="metric" title="P_dyn exact: {pdyn_esc} nPa">P_dyn <b id="m-pdyn">{pdisp_esc}</b> nPa</span><span class="metric" title="R_mp exact: {rmp_esc} R_E">R_mp <b id="m-rmp">{rmdisp_esc}</b> R_E</span><span class="metric" title="Bz exact: {bz_esc} nT">Bz <b id="m-bz">{bzdisp_esc}</b> nT</span><span class="metric" title="Dst exact: {dst_esc} nT">Dst <b id="m-dst">{dtdisp_esc}</b> nT</span></div>
 <div id="local-block" aria-label="Local environment at orbit vs L1 source"><button id="view-l1" type="button">L1 Source</button><button id="view-local" type="button">At Orbit NOW</button><span id="local-view-label">LOCAL / AT NOW</span><span class="metric">regime <b id="h-local-regime">—</b></span><span class="metric">n <b id="h-local-n">—</b> cm^-3</span><span class="metric">v <b id="h-local-v">—</b> km/s</span><span class="metric">P_dyn <b id="h-local-pdyn">—</b> nPa</span><span class="metric">Bz <b id="h-local-bz">—</b> nT</span><span class="metric">lag <b id="h-local-lag">—</b> min</span><span class="metric">source <b id="h-local-source">—</b></span><span id="h-local-note">—</span><span id="l1-view" style="display:none" class="metric">L1 SOURCE</span></div>
-<div class="header-row-3"><label style="white-space:nowrap">Orbit <select id="orbit-selector" aria-label="Orbit selector">
-<option value="vanguard"{{" selected" if scene.get("tle_preset")=="vanguard" else ""}}>Vanguard-1 TLE</option>
-<option value="low_inclination"{{" selected" if scene.get("tle_preset")=="low_inclination" else ""}}>Low Inclination TLE</option>
-<option value="iss"{{" selected" if scene.get("tle_preset")=="iss" else ""}}>ISS/LEO ~420km TLE</option>
-<option value="lunar_transfer"{{" selected" if scene.get("tle_preset")=="lunar_transfer" else ""}}>Lunar Transfer TLI ~60 R_E</option>
-<option value="libration_transfer"{{" selected" if scene.get("tle_preset")=="libration_transfer" else ""}}>Libration Transfer to L1 ~235 R_E</option>
-<option value="halo"{{" selected" if scene.get("tle_preset")=="halo" else ""}}>L1 Halo (Sun-Earth)</option>
-<option value="l1_halo"{{" selected" if scene.get("tle_preset")=="l1_halo" else ""}}>L1 Halo (Sun-Earth)</option>
-<option value="l1_transfer"{{" selected" if scene.get("tle_preset")=="l1_transfer" else ""}}>L1 Transfer ~235 R_E</option>
-<option value="l2_halo"{{" selected" if scene.get("tle_preset")=="l2_halo" else ""}}>L2 Halo (Sun-Earth)</option>
-<option value="eml1_halo"{{" selected" if scene.get("tle_preset")=="eml1_halo" else ""}}>Earth-Moon L1 Halo</option></select></label>
+<div class="header-row-3"><label style="white-space:nowrap">Orbit <select id="orbit-selector" aria-label="Orbit selector">{orbit_options}</select></label>
 <label style="white-space:nowrap">Window <select id="window-selector" aria-label="Window selector">
 <option value="30" data-kind="tle"{{" selected" if scene.get("window_min")==30 else ""}}>30 min</option>
 <option value="120" data-kind="tle"{{" selected" if scene.get("window_min")==120 else ""}}>120 min</option>
