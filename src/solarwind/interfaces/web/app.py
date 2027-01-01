@@ -129,15 +129,20 @@ def _fmt_timestamp_utc(ts):
 def cross_section(plane: str = Query("xz"),
                   p_dyn: float | None = Query(None),
                   bz_nt: float | None = Query(None),
-                  n_lines: int = Query(8, ge=1, le=32)):
+                  n_lines: int = Query(8, ge=1, le=32),
+                  orbit: str | None = Query(None)):
     if plane not in ("xz", "xy", "yz"):
         raise HTTPException(status_code=422, detail="plane must be one of 'xz', 'xy', 'yz'")
     try:
+        orbit_list = None
+        if orbit:
+            try: orbit_list = json.loads(orbit)
+            except Exception: orbit_list = None
         if p_dyn is None and bz_nt is None:
             data = build_cross_section(plane, drivers=fetch_drivers(), n_lines=n_lines)
         else:
             data = build_cross_section(plane, p_dyn=p_dyn, bz_nt=bz_nt, n_lines=n_lines)
-        return {**data, "threejs": build_threejs_slice(plane, data=data)}
+        return {**data, "threejs": build_threejs_slice(plane, data=data, orbit=orbit_list)}
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -288,12 +293,26 @@ function setPlane(mode){{ sliceMode=mode; const sel=document.getElementById('pla
  const sceneWrap=document.getElementById('scene-wrap'); if(sceneWrap) sceneWrap.style.display='';
  if(mode==='3d'){{ document.getElementById('slice2d').style.display='none'; return; }}
  document.getElementById('slice2d').style.display='';
- if(window.__threejsSlicePayload && window.__threejsSlicePayload.plane!==mode){{
-   fetch('/api/cross-section?plane='+mode).then(r=>r.json()).then(d=>{{
-     if(d.threejs){{ var wrap=document.getElementById('slice2d'); wrap.innerHTML='';
-       var scr=document.createElement('script'); scr.type='application/json'; scr.id='slice3d-data'; scr.textContent=JSON.stringify(d.threejs); wrap.appendChild(scr);
-       var src=document.createElement('script'); src.src='https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js'; src.onload=function(){{ var s=document.createElement('script'); s.textContent=window.__threejsSliceScript||''; }}; wrap.appendChild(src);
-     }}}}).catch(()=>{{}}); }}
+ {{
+   // Rebuild the Three.js slice for the new plane (do not just hide/show SVG
+   // groups): fresh renderer, orthographic camera, pan/zoom handlers and
+   // reset view are re-created by THREEJS_SLICE_SCRIPT on the new canvas.
+   if(window.__threejsSliceRenderer){ try{{ window.__threejsSliceRenderer.dispose(); }}catch(e){{} } }
+   fetch('/api/cross-section?plane='+encodeURIComponent(mode)+'&orbit='+encodeURIComponent(JSON.stringify(scene.orbit||[]))).then(r=>r.json()).then(d=>{{
+     if(!d.threejs) return;
+     window.__threejsSlicePayload=d.threejs;
+     var wrap=document.getElementById('slice2d'); wrap.innerHTML='';
+     var inner=document.createElement('div'); inner.id='slice3d-wrap'; inner.className='slice3d-wrap';
+     inner.style.cssText='width:100%;height:100%;min-height:300px;position:relative'; wrap.appendChild(inner);
+     var rb=document.createElement('button'); rb.id='reset-slice-view'; rb.type='button'; rb.title='Reset view';
+     rb.style.cssText='position:absolute;top:8px;right:8px;z-index:10'; rb.textContent='Reset view'; inner.appendChild(rb);
+     var rb2=document.createElement('button'); rb2.id='reset-2d-view'; rb2.type='button'; rb2.title='Reset view';
+     rb2.style.cssText='position:absolute;top:8px;right:110px;z-index:10'; rb2.textContent='Reset'; inner.appendChild(rb2);
+     var scr=document.createElement('script'); scr.type='application/json'; scr.id='slice3d-data'; scr.textContent=JSON.stringify(d.threejs); wrap.appendChild(scr);
+     var src=document.createElement('script'); src.src='https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js';
+     src.onload=function(){{ var s=document.createElement('script'); s.textContent=window.__threejsSliceScript||''; wrap.appendChild(s); if(window.threejsSliceUpdateNow) threejsSliceUpdateNow(idx); }};
+     wrap.appendChild(src);
+   }}).catch(()=>{{}}); }}
  renderOrbitPoints2D(); bindOrbitPoints2D(); update(idx);}}
 function fmtTime(iso){{try{{const d=new Date(iso); return String(d.getUTCHours()).padStart(2,'0')+':'+String(d.getUTCMinutes()).padStart(2,'0')+':'+String(d.getUTCSeconds()).padStart(2,'0')+' UTC';}}catch(e){{return iso;}}}}
 function gd(){{return document.getElementById('threejs-wrap');}}
