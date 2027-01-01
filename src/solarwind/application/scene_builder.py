@@ -1,7 +1,7 @@
-"""Scene data backend (no web server, no Plotly).
+"""Scene data backend (no web server).
 
-Extracted from ``viz.plot3d``: surfaces, field lines, orbit track +
-MLT and live SWPC drivers. ``infrastructure/viz/plot3d`` adds Plotly
+Extracted from the former 3D viz backend: surfaces, field lines, orbit track +
+MLT and live SWPC drivers. ``infrastructure/viz/threejs`` builds the Three.js scene
 figures on top of a caller-supplied ``build_scene`` callback.
 
 

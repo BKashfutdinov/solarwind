@@ -315,9 +315,8 @@ function update(i){{ if(!orb.length || !Number.isInteger(i)) return;
 }}
 document.getElementById('plane-selector').addEventListener('change',e=>setPlane(e.target.value));
 renderOrbitPoints2D(); bindOrbitPoints2D();
-function bindPlotlyOrbit(){{ bindThreejsOrbit(); }}
-function bindThreejsOrbit(){{ /* Three.js raycast picking is bound inside build_threejs_html; customdata preserved in payload.data */ }}
-bindPlotlyOrbit();
+function bindThreejsOrbit(){{ /* Three.js raycast picking is bound inside build_threejs_html */ }}
+bindThreejsOrbit();
 document.getElementById('view-l1').addEventListener('click',()=>setLocalView('l1'));
 document.getElementById('view-local').addEventListener('click',()=>setLocalView('local'));
 let playing=false;
@@ -355,7 +354,7 @@ async function refetch(params){{try{{const resp=await fetch('/api/scene?' +param
  document.getElementById('m-time').textContent=fmtTime(d.timestamp_utc);
  const scrub=document.getElementById('scrub'); scrub.max=Math.max(orb.length-1,0); scrub.value=0;
  if(timer){{clearInterval(timer); timer=null; playing=false;}}
- syncControlsFromResponse(d); await rebuildFigure(params); bindPlotlyOrbit(); renderOrbitPoints2D(); bindOrbitPoints2D(); update(0);}}catch(e){{console.error('refetch failed',e); const st=document.getElementById('status'); if(st) st.textContent='Error: '+e.message;}}}}
+ syncControlsFromResponse(d); await rebuildFigure(params); bindThreejsOrbit(); renderOrbitPoints2D(); bindOrbitPoints2D(); update(0);}}catch(e){{console.error('refetch failed',e); const st=document.getElementById('status'); if(st) st.textContent='Error: '+e.message;}}}}
 document.getElementById('btn-refresh').addEventListener('click',()=>refetch(currentParams()));
 function currentParams(){{const sel=document.getElementById('orbit-selector'); const preset=sel?sel.value:(scene.tle_preset||'vanguard');
  const wsel=document.getElementById('window-selector'); let w=wsel?wsel.value:String(scene.window_min||30);
@@ -371,10 +370,10 @@ document.getElementById('orbit-selector').addEventListener('change',()=>{{syncWi
 document.getElementById('window-selector').addEventListener('change',()=>refetch(currentParams()));
 document.getElementById('scale-switch').addEventListener('change',e=>{{const mode=e.target.value;
  const _presetX=scene.x_range_re||[-25,25], _presetY=scene.yz_range_re||[-25,25];
- let rng=mode==='l1'?[[-280,280],[-65,65]]:mode==='lunar'?[[-75,25],[-65,65]]:mode==='near'||mode==='leo'?[[-20,20],[-20,20]]:mode==='auto'?[_presetX,_presetY]:[_presetX,_presetY];
- // auto: widen preset range to orbit extent +45 (never shrink) so L1 +235 is never clipped
- if(mode==='auto' && orb.length){{ const xs=orb.map(p=>p.gsm_re[0]), ys=orb.map(p=>p.gsm_re[1]).concat(orb.map(p=>p.gsm_re[2])); if(Math.min(...xs)<rng[0][0]) rng[0][0]=Math.min(...xs)-45; if(Math.max(...xs)>rng[0][1]) rng[0][1]=Math.max(...xs)+45; if(Math.min(...ys)<rng[1][0]) rng[1][0]=Math.min(...ys)-45; if(Math.max(...ys)>rng[1][1]) rng[1][1]=Math.max(...ys)+45; }}
- 
+ let rng=mode==='l1'?[[-280,280],[-65,65]]:mode==='lunar'?[[-75,25],[-65,65]]:mode==='near'||mode==='leo'?[[-20,20],[-20,20]]:[_presetX,_presetY];
+ if(mode==='l1'){{ rng[0]=[Math.min(rng[0][0],_presetX[0]), Math.max(rng[0][1],_presetX[1])]; rng[1]=[Math.min(rng[1][0],_presetY[0]), Math.max(rng[1][1],_presetY[1])]; }}
+ // All scales: widen base to orbit extent +45 (never shrink) so L1 +235 is never clipped
+ if(orb.length){{ const xs=orb.map(p=>p.gsm_re[0]), ys=orb.map(p=>p.gsm_re[1]).concat(orb.map(p=>p.gsm_re[2])); if(Math.min(...xs)<rng[0][0]) rng[0][0]=Math.min(...xs)-45; if(Math.max(...xs)>rng[0][1]) rng[0][1]=Math.max(...xs)+45; if(Math.min(...ys)<rng[1][0]) rng[1][0]=Math.min(...ys)-45; if(Math.max(...ys)>rng[1][1]) rng[1][1]=Math.max(...ys)+45; }}
  if(window.setThreejsRange) setThreejsRange(rng[0], rng[1]);}});
 function resizePlot(){{ const c=document.getElementById('threejs-canvas'); if(c&&window.__threejsRenderer) window.__threejsRenderer.setSize(document.getElementById('threejs-wrap').clientWidth, document.getElementById('threejs-wrap').clientHeight); }} window.addEventListener('resize',resizePlot); window.addEventListener('orientationchange',resizePlot); const layersDetails=document.getElementById('layers-details'); if(layersDetails && window.matchMedia('(min-width: 901px)').matches) layersDetails.open=true;
 update(idx);

@@ -1,7 +1,7 @@
 """JSON serialization of domain ``Scene`` (neutral, no web dependency).
 
 Moved out of ``interfaces.web.schemas`` so non-web callers (CLI,
-``infrastructure.viz.plot3d``) can serialize a ``Scene`` without
+``infrastructure.viz.threejs``) can serialize a ``Scene`` without
 depending on the web layer. ``interfaces.web.schemas`` re-exports
 ``serialize_scene`` for backward compatibility.
 """

@@ -79,10 +79,10 @@ def test_index_cockpit_markers(client, monkeypatch):
     assert "r = " in r.text and "Alt" in r.text and "alt-km" in r.text
 
 def test_figure_scale_legend():
-    from solarwind.infrastructure.viz.plot3d import _build_figure_from_scene
+    from solarwind.infrastructure.viz.threejs import build_threejs_scene
     scene = {
         "timestamp_utc": "2026-01-01T00:00:00+00:00", "p_dyn_npa": 1.0, "r_mp_re": 10.0,
-        "earth": [[0.0], [0.0], [0.0]], "magnetopause": [[0.0], [0.0], [0.0]], "bow_shock": [[0.0], [0.0], [0.0]],
+        "earth": [[[0.0, 1.0], [0.0, 0.0]], [[0.0, 0.0], [0.0, 0.0]], [[0.0, 0.0], [0.0, 0.0]]], "magnetopause": [[[0.0, 1.0], [0.0, 0.0]], [[0.0, 0.0], [0.0, 0.0]], [[0.0, 0.0], [0.0, 0.0]]], "bow_shock": [[[0.0, 1.0], [0.0, 0.0]], [[0.0, 0.0], [0.0, 0.0]], [[0.0, 0.0], [0.0, 0.0]]],
         "field_lines": [[[1, 0, 0], [2, 0, 0]], [[1, 0, 0], [2, 0, 0]]],
         "field_line_meta": [{"open": True, "color": "#ff8c1a", "dash": "dash"},
                             {"open": False, "color": "#2fd67e", "dash": "solid"}],
@@ -90,19 +90,19 @@ def test_figure_scale_legend():
                    "regime": "magnetosphere", "velocity_gsm_kms": [1, 0, 0]}],
         "slice_xz": {"bow_shock": {"x": [13], "z": [0]}},
     }
-    fig = _build_figure_from_scene(scene)
-    layout = fig.layout
-    assert layout.scene.aspectmode == "data"
-    assert layout.scene.xaxis.range == (-25.0, 25.0)  # LEO [-25,25] per catalog
-    assert layout.scene.yaxis.range == (-25.0, 25.0) and layout.scene.zaxis.range == (-25.0, 25.0)
-    assert all(layout.scene[a].showbackground is False for a in ("xaxis", "yaxis", "zaxis"))
-    names = [d.name for d in fig.data]
+    fig = build_threejs_scene(scene)
+    layout = fig['layout']
+    assert layout["scene"]["aspectmode"] == "data"
+    assert layout["scene"]["xaxis"]["range"] == [-25.0, 25.0]  # LEO [-25,25] per catalog
+    assert layout["scene"]["yaxis"]["range"] == [-25.0, 25.0] and layout["scene"]["zaxis"]["range"] == [-25.0, 25.0]
+    assert all(layout["scene"][a]["showbackground"] is False for a in ("xaxis", "yaxis", "zaxis"))
+    names = [d["name"] for d in fig["data"]]
     assert "sun_arrow" in names
-    assert layout.paper_bgcolor == layout.plot_bgcolor
-    assert layout.showlegend is True and layout.legend.orientation == "h"
+    assert layout["paper_bgcolor"] == layout["plot_bgcolor"]
+    assert layout["showlegend"] is True and layout["legend"]["orientation"] == "h"
     assert not any(n.startswith("field_line_") or n.startswith("orbit_segment_") for n in names)
     assert "Open field lines" in names and "Closed field lines" in names and "orbit" in names
-    assert {d.name for d in fig.data if d.showlegend} == {"magnetopause", "bow_shock", "Open field lines", "Closed field lines", "orbit"}
+    assert {d["name"] for d in fig["data"] if d["showlegend"]} == {"magnetopause", "bow_shock", "Open field lines", "Closed field lines", "orbit"}
 
 def test_slice_zones_and_axis_labels(client, monkeypatch):
     monkeypatch.setattr(web, "build_scene", lambda *a, **k: {
@@ -142,14 +142,14 @@ def test_legend_single_row_under_header(client, monkeypatch):
     r = client.get("/")
     assert r.text.index('</header>') < r.text.index('id="legend-row"') < r.text.index('<main>')
     assert 'Magnetopause (orange)' in r.text and 'Bow shock / open field lines (green, dashed)' in r.text
-    from solarwind.infrastructure.viz.plot3d import _build_figure_from_scene
-    fig = _build_figure_from_scene({"timestamp_utc": "2026-01-01T00:00:00+00:00", "p_dyn_npa": 1.0, "r_mp_re": 10.0,
-        "earth": [[0.0], [0.0], [0.0]], "magnetopause": [[0.0], [0.0], [0.0]], "bow_shock": [[0.0], [0.0], [0.0]],
+    from solarwind.infrastructure.viz.threejs import build_threejs_scene
+    fig = build_threejs_scene({"timestamp_utc": "2026-01-01T00:00:00+00:00", "p_dyn_npa": 1.0, "r_mp_re": 10.0,
+        "earth": [[[0.0, 1.0], [0.0, 0.0]], [[0.0, 0.0], [0.0, 0.0]], [[0.0, 0.0], [0.0, 0.0]]], "magnetopause": [[[0.0, 1.0], [0.0, 0.0]], [[0.0, 0.0], [0.0, 0.0]], [[0.0, 0.0], [0.0, 0.0]]], "bow_shock": [[[0.0, 1.0], [0.0, 0.0]], [[0.0, 0.0], [0.0, 0.0]], [[0.0, 0.0], [0.0, 0.0]]],
         "field_lines": [[[1, 0, 0], [2, 0, 0]]], "field_line_meta": [{"open": True, "color": "#ff8c1a", "dash": "dash"}],
         "orbit": [{"time": "2026-01-01T00:00:00+00:00", "gsm_re": [1, 0, 0], "mlt_h": 12.0, "regime": "magnetosphere", "velocity_gsm_kms": [1, 0, 0]}]})
-    assert fig.layout.showlegend is True and fig.layout.legend.orientation == "h"
-    assert "Orange=magnetopause" in (fig.layout.legend.title.text or "")
-    assert fig.layout.legend.y < 0.1  # legend at bottom, modebar (default top-right) does not overlap
+    assert fig["layout"]["showlegend"] is True and fig["layout"]["legend"]["orientation"] == "h"
+    assert "Orange=magnetopause" in fig["layout"]["legend"]["title"]
+    assert fig["layout"]["legend"]["y"] < 0.1  # legend at bottom
 
 def test_timeline_now_sync_threejs(client, monkeypatch):
     monkeypatch.setattr(web, "build_scene", lambda *a, **k: {
