@@ -1,0 +1,285 @@
+"""Three.js scene builder (no Plotly, no web server).
+
+Turns an already-serialized scene dict into a Three.js-ready payload:
+``data`` (trace-like objects), ``layout`` (scene/camera/axis ranges,
+mirroring the former Plotly layout contract) and ``objects`` (surfaces,
+lines, points, NOW marker and velocity vector) plus ``build_threejs_html``
+which embeds the payload in a self-contained Three.js fragment.
+
+Axis ranges replicate the Plotly builder's widening rules: preset
+ranges are kept verbatim unless an orbit point lies outside them, in
+which case the bound is moved to the extreme point +/- 45 R_E.
+"""
+import math, json
+
+__all__ = ["build_threejs_scene", "build_threejs_html"]
+
+REGIME_COLORS = {
+    "magnetosphere": "#2fd67e", "magnetotail_or_sheath": "#ff8c1a",
+    "solar_wind": "#4fc3f7", "inside_earth": "#ff5a5a",
+}
+
+def _axis_range_from_orbit(orb, preset_range, margin=45.0):
+    if not orb: return tuple(float(v) for v in preset_range)
+    lo, hi = float(preset_range[0]), float(preset_range[1])
+    xs = [float(p["gsm_re"][0]) for p in orb]
+    if min(xs) < lo: lo = min(xs) - margin
+    if max(xs) > hi: hi = max(xs) + margin
+    return (lo, hi)
+
+def _yz_range_from_orbit(orb, preset_yz, margin=45.0):
+    if not orb: return tuple(float(v) for v in preset_yz)
+    lo, hi = float(preset_yz[0]), float(preset_yz[1])
+    vals = [float(p["gsm_re"][1]) for p in orb] + [float(p["gsm_re"][2]) for p in orb]
+    if min(vals) < lo: lo = min(vals) - margin
+    if max(vals) > hi: hi = max(vals) + margin
+    return (lo, hi)
+
+def _require_serialized_scene(scene):
+    if not isinstance(scene, dict):
+        raise TypeError("expected an already-serialized scene dict")
+    return scene
+
+def _orbit_customdata(p, idx):
+    return [idx, p.get("regime", ""), p.get("source_tag", ""), p.get("local_n_cm3"),
+            p.get("local_v_kms"), p.get("local_p_dyn_npa"), p.get("local_bz_nt"),
+            p.get("lag_min"), p.get("condition_note", "")]
+
+def _compute_ranges(scene, orb):
+    scale = (scene.get("scale") or "auto").lower()
+    sr = scene.get("scene_range_re") or 25.0
+    preset_x = scene.get("x_range_re") or (-25.0, 25.0)
+    preset_yz = scene.get("yz_range_re") or (-25.0, 25.0)
+    if scale in ("near", "leo"): x_range, yz_range = (-20.0, 20.0), (-20.0, 20.0)
+    elif scale == "lunar": x_range, yz_range = (-75.0, 25.0), (-65.0, 65.0)
+    elif scale == "l1": x_range = _axis_range_from_orbit(orb, (-280.0, 280.0)); yz_range = _yz_range_from_orbit(orb, (-65.0, 65.0))
+    elif scale == "auto" and sr >= 70.0:
+        if "x_range_re" in scene:
+            x_range = _axis_range_from_orbit(orb, preset_x); yz_range = _yz_range_from_orbit(orb, preset_yz)
+        else: x_range, yz_range = (-75.0, 25.0), (-65.0, 65.0)
+    else: x_range = _axis_range_from_orbit(orb, preset_x); yz_range = _yz_range_from_orbit(orb, preset_yz)
+    if scale in ("near", "leo", "lunar") and orb:
+        x_range = _axis_range_from_orbit(orb, x_range); yz_range = _yz_range_from_orbit(orb, yz_range)
+    return x_range, yz_range
+
+def _surface_obj(name, colour, opacity, grid):
+    if not grid or len(grid) < 3 or not grid[0] or len(grid[0]) < 2:
+        return None
+    return {"name": name, "type": "surface", "layer": name, "color": colour,
+            "opacity": opacity, "x": grid[0], "y": grid[1], "z": grid[2],
+            "rows": len(grid[0]), "cols": len(grid[0][0]), "showlegend": name in ("magnetopause", "bow_shock")}
+
+def _line(name, pts, color, width=2, dash="solid", layer=None, showlegend=False):
+    return {"name": name, "type": "line", "layer": layer or name, "color": color,
+            "width": width, "dash": dash, "points": [[float(v) for v in p] for p in pts],
+            "showlegend": showlegend}
+
+def _points(name, pts, color, size=4, layer="orbit", customdata=None):
+    return {"name": name, "type": "points", "layer": layer, "color": color, "size": size,
+            "points": [[float(v) for v in p] for p in pts], "customdata": customdata or []}
+
+def build_threejs_scene(scene):
+    scene = _require_serialized_scene(scene)
+    orb = scene.get("orbit", []) or []
+    ts = scene.get("timestamp_utc", "")
+    x_range, yz_range = _compute_ranges(scene, orb)
+    objects = []
+    for name, colour, op in (("earth", "#1e64b4", 0.55), ("magnetopause", "#ff7840", 0.35), ("bow_shock", "#50c878", 0.25)):
+        obj = _surface_obj(name, colour, op, scene.get(name))
+        if obj: objects.append(obj)
+    objects.append(_line("dipole_axis", [[0, 0, -1.5], [0, 0, 1.5]], "#ffffff", 2, "dash", "dipole"))
+    meta = scene.get("field_line_meta", []); seen_open = seen_closed = False
+    for i, line in enumerate(scene.get("field_lines", [])):
+        m = meta[i] if i < len(meta) else {}
+        is_open = bool(m.get("open")); show = (is_open and not seen_open) or (not is_open and not seen_closed)
+        if is_open: seen_open = True
+        else: seen_closed = True
+        objects.append(_line("Open field lines" if is_open else "Closed field lines",
+                             line, m.get("color", "cyan"), 2, m.get("dash", "solid"), "field_line", show))
+    kind = scene.get("orbit_kind", "")
+    if kind in ("l1_transfer", "libration_transfer"):
+        objects.append(_line("transfer_phase", [p["gsm_re"] for p in orb], "#ff8c1a", 3, "dash", "orbit", True))
+    elif kind in ("halo", "l1_halo", "l2_halo", "eml1_halo"):
+        objects.append(_line("halo_phase", [p["gsm_re"] for p in orb], "#e056e8", 3, "solid", "orbit", True))
+    past = [p for p in orb if p["time"] <= ts]; future = [p for p in orb if p["time"] > ts]
+    if past: objects.append(_line("orbit", [p["gsm_re"] for p in past], "rgba(120,120,120,0.6)", 2, "solid", "orbit", True))
+    if future: objects.append(_line("orbit_future", [p["gsm_re"] for p in future], "gray", 2, "dash", "orbit"))
+    run = []
+    for p in orb:
+        if run and run[-1]["regime"] != p["regime"]: 
+            if len(run) >= 2: objects.append(_line(f"orbit_segment_{run[0]['regime']}", [q["gsm_re"] for q in run], REGIME_COLORS.get(run[0]["regime"], "yellow"), 3))
+            run = []
+        run.append(p)
+    if len(run) >= 2: objects.append(_line(f"orbit_segment_{run[0]['regime']}", [q["gsm_re"] for q in run], REGIME_COLORS.get(run[0]["regime"], "yellow"), 3))
+    now_idx = 0
+    if orb:
+        objects.append(_points("orbit_points", [p["gsm_re"] for p in orb], "rgba(255,255,255,0.9)", 4, "orbit",
+                               [_orbit_customdata(p, i) for i, p in enumerate(orb)]))
+        for i, p in enumerate(orb):
+            if p["time"] <= ts: now_idx = i
+        np_ = orb[now_idx]
+        objects.append({"name": "NOW", "type": "marker", "layer": "orbit", "color": "yellow", "size": 8,
+                       "point": [float(v) for v in np_["gsm_re"]],
+                       "text": f"{np_['time']} MLT {np_.get('mlt', np_.get('mlt_h'))} {np_['regime']}", "index": now_idx})
+        v = np_.get("velocity_gsm_kms", [0, 0, 0]) or [0, 0, 0]
+        objects.append(_line("velocity", [[np_["gsm_re"][0], np_["gsm_re"][1], np_["gsm_re"][2]],
+                             [np_["gsm_re"][0] + v[0] * 0.05, np_["gsm_re"][1] + v[1] * 0.05, np_["gsm_re"][2] + v[2] * 0.05]],
+                             "#ff5a5a", 3, "solid", "orbit"))
+    bs = scene.get("slice_xz", {}).get("bow_shock", {})
+    if bs.get("x"): objects.append(_line("bow_shock_contour", [[x, 0, z] for x, z in zip(bs["x"], bs["z"])], "#2fd67e", 2, "solid", "bow_shock"))
+    # Magnetopause contour from the X-Z slice (y=0 plane), distinct from the surface.
+    mp = scene.get("slice_xz", {}).get("magnetopause", {})
+    if mp.get("x"): objects.append(_line("magnetopause_contour", [[x, 0, z] for x, z in zip(mp["x"], mp["z"])], "#ff8c1a", 2, "solid", "magnetopause"))
+    objects.append(_line("sun_arrow", [[16, 0, 0], [25, 0, 0]], "#ffd166", 1, "solid", "sun_arrow"))
+    if scene.get("moon_marker_gsm"):
+        mm = scene["moon_marker_gsm"]; ring_r = math.hypot(mm[0], mm[1]) or 60.3
+        ring = [(math.cos(a) * ring_r, math.sin(a) * ring_r, 0.0) for a in [2 * math.pi * i / 72 for i in range(73)]]
+        objects.append(_line("moon_ring", ring, "#cdd6e4", 1, "solid", "reference_orbits"))
+        objects.append({"name": "moon_marker", "type": "marker", "layer": "reference_orbits", "color": "#e8eef5", "size": 5,
+                       "point": [float(v) for v in mm], "text": "Moon ~60.3 R_E"})
+    if scene.get("libration_point_gsm"):
+        mm = scene["libration_point_gsm"]
+        objects.append({"name": "libration_point_gsm", "type": "marker", "layer": "reference_orbits", "color": "#ffd166", "size": 7,
+                       "point": [float(v) for v in mm], "text": f"L1/L2 {mm[0]:.1f} R_E"})
+        if kind in ("halo", "l1_halo", "l2_halo", "eml1_halo") and orb:
+            objects.append(_line("halo_loop", [p["gsm_re"] for p in orb], "#e056e8", 2, "solid", "orbit"))
+    for ref in scene.get("reference_orbits", []):
+        if ref.get("points"): objects.append(_line(f"reference_{ref.get('id', 'orbit')}", ref["points"], "grey", 1, "dash", "reference_orbits"))
+    if scene.get("show_all_orbits"):
+        for ref in scene.get("reference_orbits", []):
+            if ref.get("points"): objects.append(_line(f"show_all_{ref.get('id', 'orbit')}", ref["points"], "white", 1, "dash", "reference_orbits"))
+    # data/layout contract: trace-like rows derived from objects.
+    data = []
+    for o in objects:
+        if o["type"] == "surface":
+            data.append({"name": o["name"], "type": "surface", "x": o["x"], "y": o["y"], "z": o["z"],
+                         "color": o["color"], "opacity": o["opacity"], "showlegend": o["showlegend"]})
+        elif o["type"] == "line":
+            data.append({"name": o["name"], "type": "line", "x": [p[0] for p in o["points"]],
+                        "y": [p[1] for p in o["points"]], "z": [p[2] for p in o["points"]],
+                        "line": {"color": o["color"], "width": o["width"], "dash": o["dash"]}, "showlegend": o["showlegend"]})
+        elif o["type"] == "points":
+            data.append({"name": o["name"], "type": "points", "x": [p[0] for p in o["points"]],
+                         "y": [p[1] for p in o["points"]], "z": [p[2] for p in o["points"]],
+                         "marker": {"size": o["size"], "color": o["color"]}, "customdata": o["customdata"], "showlegend": False})
+        else:
+            data.append({"name": o["name"], "type": "marker", "x": [o["point"][0]], "y": [o["point"][1]],
+                         "z": [o["point"][2]], "marker": {"size": o["size"], "color": o["color"]},
+                         "text": [o.get("text", "")], "showlegend": False})
+    layout = {"title": f"Telemetry Cockpit — P_dyn={scene.get('p_dyn_npa')} nPa, R_mp={scene.get('r_mp_re')} R_E",
+        "showlegend": True, "legend": {"title": "Orange=magnetopause · green/dashed=shock/open lines",
+        "x": 0.5, "y": 0.02, "orientation": "h", "xanchor": "center", "yanchor": "bottom", "font": {"size": 10}},
+        "paper_bgcolor": "#05070d", "plot_bgcolor": "#05070d", "margin": {"l": 0, "r": 0, "t": 60, "b": 40},
+        "scene": {"xaxis_title": "+X Sun", "yaxis_title": "+Y Dusk", "zaxis_title": "+Z North",
+            "aspectmode": "data", "camera": {"eye": {"x": 1.5, "y": 1.5, "z": 1.0}},
+            "xaxis": {"title": "+X Sun", "range": list(x_range), "showbackground": False, "gridcolor": "#223"},
+            "yaxis": {"title": "+Y Dusk", "range": list(yz_range), "showbackground": False, "gridcolor": "#223"},
+            "zaxis": {"title": "+Z North", "range": list(yz_range), "showbackground": False, "gridcolor": "#223"}}}
+    contours = {}
+    for key in ("slice_xz", "slice_xy", "slice_yz"):
+        if key in scene: contours[key] = scene[key]
+    return {"type": "threejs", "version": 1, "title": layout["title"], "data": data, "layout": layout,
+            "objects": objects, "contours": contours, "orbit_points": orb,
+            "now_index": now_idx, "now": (next((o for o in objects if o["name"] == "NOW"), None) if orb else None),
+            "velocity": next((o for o in objects if o["name"] == "velocity"), None),
+            "x_range": list(x_range), "yz_range": list(yz_range),
+            "camera": {"position": [1.5, 1.5, 1.0], "eye": {"x": 1.5, "y": 1.5, "z": 1.0}}}
+
+THREEJS_SCRIPT = r"""
+(function(){
+  var payload = window.__threejsPayload || JSON.parse(document.getElementById('threejs-data').textContent);
+  window.__threejsPayload = payload;
+  var wrap = document.getElementById('threejs-wrap');
+  if(!wrap || !window.THREE) return;
+  var THREE = window.THREE;
+  var renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(window.devicePixelRatio||1);
+  renderer.setSize(wrap.clientWidth||600, wrap.clientHeight||400);
+  renderer.setClearColor(0x05070d);
+  wrap.appendChild(renderer.domElement);
+  renderer.domElement.id = 'threejs-canvas';
+  var scene = new THREE.Scene();
+  var camera = new THREE.PerspectiveCamera(50, (wrap.clientWidth||600)/(wrap.clientHeight||400), 0.1, 2000);
+  var eye = (payload.layout && payload.layout.scene && payload.layout.scene.camera && payload.layout.scene.camera.eye) || {x:1.5,y:1.5,z:1.0};
+  var scale = Math.max(Math.abs(payload.x_range[1]-payload.x_range[0]), Math.abs(payload.yz_range[1]-payload.yz_range[0]), 10) / 2;
+  camera.position.set(eye.x*scale, eye.y*scale, eye.z*scale);
+  var groups = {}; var pickables = []; var nowMarker=null, velLine=null;
+  function groupFor(layer){ if(!groups[layer]){ groups[layer]=new THREE.Group(); groups[layer].name=layer; scene.add(groups[layer]); } return groups[layer]; }
+  function colorOf(c){ try{ return new THREE.Color(c); }catch(e){ return new THREE.Color(0xffffff); } }
+  function surface(obj){
+    var nx=obj.cols, ny=obj.rows, geo=new THREE.BufferGeometry();
+    var pos=[], idx=0;
+    for(var j=0;j<ny;j++) for(var i=0;i<nx;i++) pos.push(obj.x[j][i], obj.y[j][i], obj.z[j][i]);
+    var indices=[];
+    for(var j=0;j<ny-1;j++) for(var i=0;i<nx-1;i++){ var a=j*nx+i, b=a+1, c=a+nx, d=c+1; indices.push(a,b,c, b,d,c); }
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos,3)); geo.setIndex(indices); geo.computeVertexNormals();
+    var mesh=new THREE.Mesh(geo, new THREE.MeshPhongMaterial({color:colorOf(obj.color), transparent:true, opacity:obj.opacity, side:THREE.DoubleSide}));
+    return mesh;
+  }
+  payload.objects.forEach(function(obj){
+    var g=groupFor(obj.layer||obj.name);
+    if(obj.type==='surface'){ g.add(surface(obj)); }
+    else if(obj.type==='line'){
+      var pts=obj.points.map(function(p){ return new THREE.Vector3(p[0],p[1],p[2]); });
+      var geo=new THREE.BufferGeometry().setFromPoints(pts);
+      var mat=new THREE.LineDashedMaterial({color:colorOf(obj.color), linewidth:obj.width||1, dashSize:1, gapSize:1});
+      var line=new THREE.Line(geo, obj.dash==='dash'?mat:new THREE.LineBasicMaterial({color:colorOf(obj.color)}));
+      if(obj.dash==='dash') line.computeLineDistances();
+      line.userData={name:obj.name}; g.add(line);
+    } else if(obj.type==='points'){
+      var geo=new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute([].concat.apply([], obj.points),3));
+      var points=new THREE.Points(geo, new THREE.PointsMaterial({color:colorOf(obj.color), size:obj.size||4, sizeAttenuation:true}));
+      points.userData={name:obj.name, customdata:obj.customdata};
+      g.add(points); pickables.push(points);
+    } else if(obj.type==='marker'){
+      var mesh=new THREE.Mesh(new THREE.SphereGeometry(obj.size/10||0.5,16,12), new THREE.MeshBasicMaterial({color:colorOf(obj.color)}));
+      mesh.position.set(obj.point[0], obj.point[1], obj.point[2]);
+      mesh.userData={name:obj.name, text:obj.text};
+      g.add(mesh); pickables.push(mesh);
+      if(obj.name==='NOW'){ nowMarker=mesh; }
+      if(obj.name==='velocity'){ velLine=mesh; }
+    }
+  });
+  // Velocity as a line from NOW (rebuilt in threejsUpdateNow).
+  window.__threejsGroups = groups; window.__threejsScene = scene; window.__threejsCamera = camera; window.__threejsRenderer = renderer;
+  window.threejsUpdateNow = function(idx){
+    var orb=payload.orbit_points||[]; if(!orb.length||!Number.isInteger(idx)) return;
+    var p=orb[Math.max(0, Math.min(orb.length-1, idx))];
+    if(nowMarker) nowMarker.position.set(p.gsm_re[0], p.gsm_re[1], p.gsm_re[2]);
+    // velocity line: rebuild a Line in orbit group
+    var vg=groupFor('orbit');
+    var old=vg.getObjectByName('threejs-velocity-line'); if(old) vg.remove(old);
+    if(p.velocity_gsm_kms){
+      var v=p.velocity_gsm_kms, s=0.05;
+      var line=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(p.gsm_re[0],p.gsm_re[1],p.gsm_re[2]),
+        new THREE.Vector3(p.gsm_re[0]+v[0]*s, p.gsm_re[1]+v[1]*s, p.gsm_re[2]+v[2]*s)]),
+        new THREE.LineBasicMaterial({color:0xff5a5a}));
+      line.name='threejs-velocity-line'; vg.add(line);
+    }
+  };
+  window.threejsSetLayer = function(layer, visible){ var g=groups[layer]; if(g) g.visible=!!visible; };
+  window.setThreejsRange = function(x_range, yz_range){ payload.x_range=x_range; payload.yz_range=yz_range; };
+  var ray=new THREE.Raycaster(); var mouse=new THREE.Vector2();
+  renderer.domElement.addEventListener('click', function(e){
+    var r=renderer.domElement.getBoundingClientRect();
+    mouse.set(((e.clientX-r.left)/r.width)*2-1, -((e.clientY-r.top)/r.height)*2+1);
+    ray.setFromCamera(mouse, camera);
+    var hits=ray.intersectObjects(pickables);
+    if(hits.length && hits[0].object.userData.customdata && hits[0].object.userData.customdata.length){
+      var idx=Number(hits[0].object.userData.customdata[0][0]); if(Number.isInteger(idx) && window.update) window.update(idx);
+    }
+  });
+  function animate(){ requestAnimationFrame(animate); renderer.render(scene, camera); }
+  animate();
+  if(payload.now_index!==undefined) window.threejsUpdateNow(payload.now_index);
+})();
+"""
+
+def build_threejs_html(scene):
+    payload = build_threejs_scene(scene)
+    data_json = json.dumps(payload)
+    return ('<div id="threejs-wrap" style="width:100%;height:100%;min-height:300px;position:relative">'
+            f'<script type="application/json" id="threejs-data">{data_json}</script>'
+            '<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>'
+            f'<script>{THREEJS_SCRIPT}</script></div>')
