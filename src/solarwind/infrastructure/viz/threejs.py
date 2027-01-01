@@ -203,7 +203,7 @@ THREEJS_SCRIPT = r"""
   var eye = (payload.layout && payload.layout.scene && payload.layout.scene.camera && payload.layout.scene.camera.eye) || {x:1.5,y:1.5,z:1.0};
   var scale = Math.max(Math.abs(payload.x_range[1]-payload.x_range[0]), Math.abs(payload.yz_range[1]-payload.yz_range[0]), 10) / 2;
   camera.position.set(eye.x*scale, eye.y*scale, eye.z*scale);
-  var groups = {}; var pickables = []; var nowMarker=null, velLine=null;
+  var groups = {}; var pickables = []; var nowMarker=null, velLine=null, velLineObj=null;
   function groupFor(layer){ if(!groups[layer]){ groups[layer]=new THREE.Group(); groups[layer].name=layer; scene.add(groups[layer]); } return groups[layer]; }
   function colorOf(c){ try{ return new THREE.Color(c); }catch(e){ return new THREE.Color(0xffffff); } }
   function surface(obj){
@@ -225,7 +225,7 @@ THREEJS_SCRIPT = r"""
       var mat=new THREE.LineDashedMaterial({color:colorOf(obj.color), linewidth:obj.width||1, dashSize:1, gapSize:1});
       var line=new THREE.Line(geo, obj.dash==='dash'?mat:new THREE.LineBasicMaterial({color:colorOf(obj.color)}));
       if(obj.dash==='dash') line.computeLineDistances();
-      line.userData={name:obj.name}; g.add(line);
+      line.userData={name:obj.name}; g.add(line); if(obj.name==='velocity'){ velLineObj=line; }
     } else if(obj.type==='points'){
       var geo=new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute([].concat.apply([], obj.points),3));
@@ -246,9 +246,12 @@ THREEJS_SCRIPT = r"""
   window.threejsUpdateNow = function(idx){
     var orb=payload.orbit_points||[]; if(!orb.length||!Number.isInteger(idx)) return;
     var p=orb[Math.max(0, Math.min(orb.length-1, idx))];
-    if(nowMarker) nowMarker.position.set(p.gsm_re[0], p.gsm_re[1], p.gsm_re[2]);
-    // velocity line: rebuild a Line in orbit group
+    if(nowMarker){ nowMarker.position.set(p.gsm_re[0], p.gsm_re[1], p.gsm_re[2]);
+      nowMarker.userData.text = p.time + ' MLT ' + (p.mlt!==undefined?p.mlt:(p.mlt_h!==undefined?p.mlt_h:'')) + ' ' + (p.regime||''); }
+    // velocity vector: remove the static initial line and any previous rebuild,
+    // then draw the vector for the scrubbed point only.
     var vg=groupFor('orbit');
+    if(velLineObj){ vg.remove(velLineObj); velLineObj=null; }
     var old=vg.getObjectByName('threejs-velocity-line'); if(old) vg.remove(old);
     if(p.velocity_gsm_kms){
       var v=p.velocity_gsm_kms, s=0.05;
@@ -422,7 +425,7 @@ THREEJS_SLICE_SCRIPT = r"""
     var geo = new THREE.BufferGeometry().setFromPoints(o.points.map(function(p){ return new THREE.Vector3(p[0], p[1], 0); }));
     var mat = o.dash==='dash' ? new THREE.LineDashedMaterial({color: colorOf(o.color), dashSize:1, gapSize:1}) : new THREE.LineBasicMaterial({color: colorOf(o.color)});
     var line = new THREE.Line(geo, mat); if(o.dash==='dash') line.computeLineDistances();
-    line.userData={name:o.name}; return line;
+    line.userData={name:o.name}; if(o.name==='velocity_2d') velLine2d=line; return line;
   }
   function fillObj(o){
     var pts = o.points; var cx=0, cy=0; pts.forEach(function(p){ cx+=p[0]; cy+=p[1]; }); cx/=pts.length; cy/=pts.length;
@@ -438,7 +441,7 @@ THREEJS_SLICE_SCRIPT = r"""
     var tex=new THREE.CanvasTexture(cv); var spr=new THREE.Sprite(new THREE.SpriteMaterial({map:tex, transparent:true}));
     spr.scale.set(8, 1.5, 1); spr.position.set(x, y, 0.1); return spr;
   }
-  var pickables=[], nowMarker=null;
+  var pickables=[], nowMarker=null, velLine2d=null;
   payload.objects.forEach(function(o){
     if(o.type==='fill') scene.add(fillObj(o));
     else if(o.type==='line') scene.add(lineObj(o));
@@ -456,8 +459,23 @@ THREEJS_SLICE_SCRIPT = r"""
   window.__threejsSliceScene = scene; window.__threejsSliceRenderer = renderer;
   window.threejsSliceUpdateNow = function(idx){
     var proj=payload.orbit_projection_points||[]; if(!proj.length||!Number.isInteger(idx)) return;
-    var q=proj[Math.max(0, Math.min(proj.length-1, idx))];
+    var i=Math.max(0, Math.min(proj.length-1, idx));
+    var q=proj[i];
     if(nowMarker) nowMarker.position.set(q[0], q[1], 0);
+    // Velocity vector (2D): remove static initial line and previous rebuild,
+    // then draw the projected velocity for the scrubbed point only.
+    if(velLine2d){ scene.remove(velLine2d); velLine2d=null; }
+    var old=scene.getObjectByName('threejs-velocity-2d'); if(old) scene.remove(old);
+    var orb=payload.orbit_points||[]; var p=orb[i];
+    if(p && p.velocity_gsm_kms){
+      var axIdx={'x':0,'y':1,'z':2};
+      var hi=axIdx[payload.horiz], vi=axIdx[payload.vert], s=0.05;
+      var v=p.velocity_gsm_kms;
+      var line=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(q[0],q[1],0),
+        new THREE.Vector3(q[0]+v[hi]*s, q[1]+v[vi]*s, 0)]),
+        new THREE.LineBasicMaterial({color:0xff5a5a}));
+      line.name='threejs-velocity-2d'; scene.add(line);
+    }
   };
   // NOTE: nowMarker is in plane coords; update via projected payload points if available.
   window.setSlicePlane = function(mode){
@@ -479,7 +497,19 @@ THREEJS_SLICE_SCRIPT = r"""
 
 def build_threejs_slice_html(plane="xz", data=None, orbit=None, libration_point_gsm=None, **kw):
     payload = build_threejs_slice(plane, data=data, orbit=orbit, libration_point_gsm=libration_point_gsm, **kw)
+    # DOM fallback labels/zone fills so axis labels and zone colours are present
+    # in the HTML (the WebGL sprites render the same labels at runtime).
+    # rgba(79,195,247,...) = bow-shock/solar-wind fill, rgba(47,214,126,...) = magnetosphere fill.
+    ax = PLANE_AXES[plane]
+    svg = ('<svg aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none">'
+           '<rect x="0" y="0" width="100%" height="100%" fill="rgba(79,195,247,0.06)"/>'
+           '<rect x="0" y="0" width="50%" height="100%" fill="rgba(47,214,126,0.10)"/>'
+           f'<text x="2" y="14" fill="#8fd7ff" font-size="12">{ax["horiz_label"]}</text>'
+           f'<text x="98%" y="14" fill="#8fd7ff" font-size="12" text-anchor="end">{ax["horiz_label"]}</text>'
+           f'<text x="2" y="98%" fill="#8fd7ff" font-size="12">{ax["vert_label"]}</text>'
+           f'<text x="98%" y="98%" fill="#8fd7ff" font-size="12" text-anchor="end">{ax["vert_label"]}</text></svg>')
     return ('<div id="slice3d-wrap" class="slice3d-wrap" style="width:100%;height:100%;min-height:300px;position:relative">'
+            + svg +
             f'<script type="application/json" id="slice3d-data">{json.dumps(payload)}</script>'
             '<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>'
             f'<script>{THREEJS_SLICE_SCRIPT}</script></div>')

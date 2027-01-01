@@ -264,6 +264,7 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 <button id="play">Play</button><button id="pause">Pause</button>
 <input type="range" id="scrub" min="0" max="{max(len(orb)-1, 0)}" value="{now_idx}" step="1">
 <div id="current-time-regime" class="compact-time">{initial_time_esc} &middot; {regime_esc}</div>
+<div id="velocity-vector" class="compact-time">velocity vector</div>
 </div>
 <footer>L1 measurement point -> GSM calculation. Empirical model (IGRF n&lt;=4, Shue/Fairfield), not MHD. GSM: +X Sun, +Y Dusk, +Z North. Drivers from L1 (NOAA SWPC RTSW); boundaries/regimes computed in GSM relative to Earth centre.</footer>
 <script type="application/json" id="scene-data">{scene_json}</script>
@@ -306,6 +307,7 @@ function update(i){{ if(!orb.length || !Number.isInteger(i)) return;
  const altRe=(p.alt_re!==undefined && p.alt_re!==null && p.alt_re!=='') ? Number(p.alt_re)
    : (rRe!==null ? rRe-1.0 : null);
  if(altRe!==null && Number.isFinite(altRe)) document.getElementById('alt-km').textContent=Math.round(altRe*6378.135);
+ if(p.velocity_gsm_kms){{const vEl=document.getElementById('velocity-vector'); if(vEl) vEl.textContent='v = '+p.velocity_gsm_kms.map(Number).join(', ')+' km/s';}}
  if(p.time){{document.getElementById('current-time-regime').textContent=fmtTime(p.time)+' · '+p.regime; const tl=document.getElementById('timeline-label'); if(tl&&orb.length>1){{const hrs=(new Date(p.time)-new Date(orb[0].time))/3600000; tl.textContent=(hrs>=24?('T+'+Math.round(hrs/24)+'d '+Math.round(hrs%24)+'h'):('T+'+Math.round(hrs)+'h'));}}}}
  if(window.threejsUpdateNow) threejsUpdateNow(idx0);
  }}
@@ -318,9 +320,12 @@ function bindThreejsOrbit(){{ /* Three.js raycast picking is bound inside build_
 bindPlotlyOrbit();
 document.getElementById('view-l1').addEventListener('click',()=>setLocalView('l1'));
 document.getElementById('view-local').addEventListener('click',()=>setLocalView('local'));
+let playing=false;
+function playTimeline(){{ if(timer||!orb.length) return; playing=true; document.getElementById('play').textContent='Play'; timer=setInterval(()=>update(idx+1>=orb.length?0:idx+1),500); }}
+function pauseTimeline(){{ playing=false; clearInterval(timer); timer=null; }}
 document.getElementById('scrub').addEventListener('input',e=>update(parseInt(e.target.value,10)));
-document.getElementById('play').addEventListener('click',()=>{{if(timer) return; timer=setInterval(()=>update(idx+1>=orb.length?0:idx+1),500);}});
-document.getElementById('pause').addEventListener('click',()=>{{clearInterval(timer); timer=null;}});
+document.getElementById('play').addEventListener('click',playTimeline);
+document.getElementById('pause').addEventListener('click',pauseTimeline);
 document.querySelectorAll('[data-layer]').forEach(cb=>cb.addEventListener('change',()=>{{
  if(window.threejsSetLayer) threejsSetLayer(cb.dataset.layer, cb.checked);}}));
 const LONG_ORBITS=['lunar_transfer','libration_transfer','halo','l1_transfer','l1_halo','l2_halo','eml1_halo'];
@@ -349,7 +354,7 @@ async function refetch(params){{try{{const resp=await fetch('/api/scene?' +param
  document.querySelectorAll('.metric').forEach(el=>el.removeAttribute('title'));
  document.getElementById('m-time').textContent=fmtTime(d.timestamp_utc);
  const scrub=document.getElementById('scrub'); scrub.max=Math.max(orb.length-1,0); scrub.value=0;
- if(timer){{clearInterval(timer); timer=null;}}
+ if(timer){{clearInterval(timer); timer=null; playing=false;}}
  syncControlsFromResponse(d); await rebuildFigure(params); bindPlotlyOrbit(); renderOrbitPoints2D(); bindOrbitPoints2D(); update(0);}}catch(e){{console.error('refetch failed',e); const st=document.getElementById('status'); if(st) st.textContent='Error: '+e.message;}}}}
 document.getElementById('btn-refresh').addEventListener('click',()=>refetch(currentParams()));
 function currentParams(){{const sel=document.getElementById('orbit-selector'); const preset=sel?sel.value:(scene.tle_preset||'vanguard');
