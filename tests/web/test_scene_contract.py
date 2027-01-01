@@ -57,7 +57,7 @@ def test_local_ui_blocks_and_handlers(client, monkeypatch):
     assert r.status_code == 200
     for needle in ['id="local-block"', 'id="local-panel"', 'id="h-local-regime"', 'id="lp-regime"',
                    'id="view-l1"', 'id="view-local"', 'LOCAL / AT NOW', 'renderLocal(p)',
-                   'orbit-points-2d', 'plotly_hover', 'plotly_click', 'customdata',
-                   'bindPlotlyOrbit', 'setLocalView', 'magnetosphere']:
+                   'orbit_points_2d', 'customdata', 'threejsUpdateNow',
+                   'bindThreejsOrbit', 'setLocalView', 'magnetosphere']:
         assert needle in r.text, needle
     assert r.text.count("update(") >= 1

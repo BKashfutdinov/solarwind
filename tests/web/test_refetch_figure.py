@@ -51,5 +51,5 @@ def test_refetch_rebuilds_figure(client, monkeypatch):
     r = client.get("/")
     assert r.status_code == 200
     assert "rebuildFigure" in r.text and "/api/figure" in r.text
-    assert "Plotly.react" in r.text and "await rebuildFigure(params)" in r.text
+    assert "await rebuildFigure(params)" in r.text and "setThreejsRange" in r.text and "threejsUpdateNow" in r.text
     assert "id=\"scene-wrap\"" in r.text

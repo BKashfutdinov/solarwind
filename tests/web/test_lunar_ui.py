@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 import solarwind.interfaces.web.app as web
-from solarwind.infrastructure.viz.plot3d import _build_figure_from_scene
+from solarwind.infrastructure.viz.threejs import build_threejs_scene
 
 @pytest.fixture()
 def client():
@@ -38,7 +38,7 @@ def test_lunar_figure_far_range_and_moon(client):
              "field_lines": [[[1, 0, 0], [2, 0, 0]]], "field_line_meta": [{"open": True, "color": "#ff8c1a", "dash": "dash"}],
              "orbit": [{"time": "2026-01-01T00:00:00+00:00", "gsm_re": [1.066, 0, 0], "mlt": 12.0, "regime": "magnetosphere", "velocity_gsm_kms": [0, 0.37, 0]}],
              "slice_xz": {"bow_shock": {"x": [13], "z": [0]}}}
-    fig = _build_figure_from_scene(scene)
-    assert fig.layout.scene.xaxis.range == (-75.0, 25.0)
-    assert fig.layout.scene.yaxis.range == (-65.0, 65.0) and fig.layout.scene.zaxis.range == (-65.0, 65.0)
-    assert "moon_ring" in [d.name for d in fig.data] and "moon_marker" in [d.name for d in fig.data]
+    fig = build_threejs_scene(scene)
+    assert fig["layout"]["scene"]["xaxis"]["range"] == [-75.0, 25.0]
+    assert fig["layout"]["scene"]["yaxis"]["range"] == [-65.0, 65.0] and fig["layout"]["scene"]["zaxis"]["range"] == [-65.0, 65.0]
+    assert "moon_ring" in [d["name"] for d in fig["data"]] and "moon_marker" in [d["name"] for d in fig["data"]]

@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 import solarwind.interfaces.web.app as web
-from solarwind.infrastructure.viz.plot3d import _build_figure_from_scene
+from solarwind.infrastructure.viz.threejs import build_threejs_scene
 @pytest.fixture()
 def client(): return TestClient(web.app)
 @pytest.fixture(autouse=True)

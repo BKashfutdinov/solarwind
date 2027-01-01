@@ -4,7 +4,7 @@ Subcommands:
   weather  Live SWPC RTSW drivers -> P_dyn, R_mp, regime at a point.
   orbit    SGP4 TLE propagation -> GSM positions + regime.
   plot2d  Magnetopause slice (matplotlib PNG).
-  plot3d  3D scene (Plotly HTML) from ``application.scene_builder``.
+  plot3d  3D scene (Three.js HTML) from ``application.scene_builder``.
 
 Run: ``solarwind weather`` / ``python -m solarwind.interfaces.cli.main weather``.
 """
@@ -16,7 +16,7 @@ from datetime import datetime, timedelta
 from solarwind.application.sim.live_point import run as live_point_run
 from solarwind.application.sim.sgp4_orbit import propagate_time_series
 from solarwind.infrastructure.viz.plot2d import plot_slice
-from solarwind.infrastructure.viz.plot3d import build_figure
+from solarwind.infrastructure.viz.threejs import build_threejs_html
 from solarwind.application.scene_builder import build_scene
 from solarwind.infrastructure.ingest.swpc import fetch_wind, fetch_mag
 from solarwind.infrastructure.ingest.drivers import fetch_drivers
@@ -64,9 +64,10 @@ def cmd_plot3d(args):
             json.dump(scene, f, indent=2, default=str)
         print(f"saved {args.out}")
     else:
-        fig = build_figure(drivers=fetch_drivers(), serializer=serialize_scene,
-            scene_builder=build_scene)
-        html = fig.to_html(full_html=True, include_plotlyjs="cdn")
+        scene = serialize_scene(build_scene(drivers_provider=fetch_drivers))
+        html = ('<!DOCTYPE html><html><head><meta charset="utf-8">'
+                '<title>Three.js scene</title></head><body>' +
+                build_threejs_html(scene) + '</body></html>')
         with open(args.out, "w", encoding="utf-8") as f:
             f.write(html)
         print(f"saved {args.out}")
@@ -97,7 +98,7 @@ def build_parser():
     p2.add_argument("--out", default="slice.png")
     p2.set_defaults(func=cmd_plot2d)
 
-    p3 = sub.add_parser("plot3d", help="3D scene (Plotly HTML or JSON)")
+    p3 = sub.add_parser("plot3d", help="3D scene (Three.js HTML or JSON)")
     p3.add_argument("--out", default="scene.html")
     p3.add_argument("--json", action="store_true")
     p3.set_defaults(func=cmd_plot3d)

@@ -1,7 +1,7 @@
 """Shared domain types (Onion-lite inner ring): no I/O, no web, no plotting.
 
 ``Drivers``: live SWPC drivers as a plain dataclass (was a dict in
-``viz/plot3d`` / ``application.scene_builder``).
+``viz/threejs`` / ``application.scene_builder``).
 ``OrbitPoint``: SGP4 propagation result (moved from ``sim/sgp4_orbit``).
 ``OmniRecord`` + validation: moved from ``infrastructure/ingest/omni``
 so the domain owns the record shape; ``omni`` imports it back.

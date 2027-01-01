@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 import solarwind.interfaces.web.app as web
-from solarwind.infrastructure.viz.plot3d import _build_figure_from_scene
+from solarwind.infrastructure.viz.threejs import build_threejs_scene
 
 @pytest.fixture()
 def client():
@@ -31,19 +31,19 @@ def test_presets_cover_l1_with_margin(client, orbit):
     assert s["x_range_re"][1] >= 235.0 and s["yz_range_re"] == [-65.0, 65.0]
 
 def test_scale_l1_expanded():
-    fig = _build_figure_from_scene({
+    fig = build_threejs_scene({
         "timestamp_utc": "2026-01-01T00:00:00+00:00", "orbit_kind": "l1_halo",
         "libration_point_gsm": [235.0, 0.0, 0.0], "scale": "l1",
         "orbit": [{"time": "2026-01-01T00:00:00+00:00", "gsm_re": [235, 0, 0],
                    "mlt": 12.0, "regime": "solar_wind", "velocity_gsm_kms": [0, 0, 0]}]})
-    assert fig.layout.scene.xaxis.range == (-280.0, 280.0)
-    assert fig.layout.scene.yaxis.range == (-65.0, 65.0)
+    assert fig["layout"]["scene"]["xaxis"]["range"] == [-280.0, 280.0]
+    assert fig["layout"]["scene"]["yaxis"]["range"] == [-65.0, 65.0]
 
 def test_auto_expands_from_orbit_extent():
-    fig = _build_figure_from_scene({
+    fig = build_threejs_scene({
         "timestamp_utc": "2026-01-01T00:00:00+00:00", "orbit_kind": "l1_halo",
         "scene_range_re": 260.0, "x_range_re": [-260, 40], "yz_range_re": [-40, 40],
         "orbit": [{"time": "2026-01-01T00:00:00+00:00", "gsm_re": [235, 0, 0],
                    "mlt": 12.0, "regime": "solar_wind", "velocity_gsm_kms": [0, 0, 0]}]})
-    x = fig.layout.scene.xaxis.range
+    x = fig["layout"]["scene"]["xaxis"]["range"]
     assert x[1] >= 235.0 and x[1] == 280.0  # 235 + 45 margin

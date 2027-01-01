@@ -1,12 +1,12 @@
-"""Three.js scene builder (no Plotly, no web server).
+"""Three.js scene builder (no web server).
 
 Turns an already-serialized scene dict into a Three.js-ready payload:
 ``data`` (trace-like objects), ``layout`` (scene/camera/axis ranges,
-mirroring the former Plotly layout contract) and ``objects`` (surfaces,
+mirroring the layout contract) and ``objects`` (surfaces,
 lines, points, NOW marker and velocity vector) plus ``build_threejs_html``
 which embeds the payload in a self-contained Three.js fragment.
 
-Axis ranges replicate the Plotly builder's widening rules: preset
+Axis ranges replicate the widening rules: preset
 ranges are kept verbatim unless an orbit point lies outside them, in
 which case the bound is moved to the extreme point +/- 45 R_E.
 """
@@ -46,24 +46,45 @@ def _orbit_customdata(p, idx):
             p.get("lag_min"), p.get("condition_note", "")]
 
 def _compute_ranges(scene, orb):
+    """Range from the *current* orbit scene_range_re / x_range_re / yz_range_re.
+
+    Auto starts from the preset ranges and only widens them to the orbit
+    extent +/-45 (never shrinks); near/lunar/l1 start from their fixed
+    bases and likewise widen to the orbit extent. Explicit l1 also uses
+    the current preset as a floor, so an orbit beyond (-280, 280) widens
+    further instead of clipping.
+    """
     scale = (scene.get("scale") or "auto").lower()
-    sr = scene.get("scene_range_re") or 25.0
     preset_x = scene.get("x_range_re") or (-25.0, 25.0)
     preset_yz = scene.get("yz_range_re") or (-25.0, 25.0)
-    if scale in ("near", "leo"): x_range, yz_range = (-20.0, 20.0), (-20.0, 20.0)
-    elif scale == "lunar": x_range, yz_range = (-75.0, 25.0), (-65.0, 65.0)
-    elif scale == "l1": x_range = _axis_range_from_orbit(orb, (-280.0, 280.0)); yz_range = _yz_range_from_orbit(orb, (-65.0, 65.0))
-    elif scale == "auto" and sr >= 70.0:
-        if "x_range_re" in scene:
-            x_range = _axis_range_from_orbit(orb, preset_x); yz_range = _yz_range_from_orbit(orb, preset_yz)
-        else: x_range, yz_range = (-75.0, 25.0), (-65.0, 65.0)
-    else: x_range = _axis_range_from_orbit(orb, preset_x); yz_range = _yz_range_from_orbit(orb, preset_yz)
-    if scale in ("near", "leo", "lunar") and orb:
-        x_range = _axis_range_from_orbit(orb, x_range); yz_range = _yz_range_from_orbit(orb, yz_range)
+    if scale in ("near", "leo"):
+        x_range, yz_range = (-20.0, 20.0), (-20.0, 20.0)
+    elif scale == "lunar":
+        x_range, yz_range = (-75.0, 25.0), (-65.0, 65.0)
+    elif scale == "l1":
+        x_range = _axis_range_from_orbit(orb, (-280.0, 280.0))
+        yz_range = _yz_range_from_orbit(orb, (-65.0, 65.0))
+        # Never narrower than the current preset either.
+        x_range = (min(x_range[0], float(preset_x[0])), max(x_range[1], float(preset_x[1])))
+        yz_range = (min(yz_range[0], float(preset_yz[0])), max(yz_range[1], float(preset_yz[1])))
+    elif "x_range_re" in scene:
+        x_range = _axis_range_from_orbit(orb, preset_x)
+        yz_range = _yz_range_from_orbit(orb, preset_yz)
+    elif (scene.get("scene_range_re") or 25.0) >= 70.0:
+        # No preset ranges supplied but a far scene_range: lunar base,
+        # widened to the orbit extent (never shrunk).
+        x_range = _axis_range_from_orbit(orb, (-75.0, 25.0))
+        yz_range = _yz_range_from_orbit(orb, (-65.0, 65.0))
+    else:  # auto (and any unrecognised scale): current preset, widened only
+        x_range = _axis_range_from_orbit(orb, preset_x)
+        yz_range = _yz_range_from_orbit(orb, preset_yz)
+    if orb:
+        x_range = _axis_range_from_orbit(orb, x_range)
+        yz_range = _yz_range_from_orbit(orb, yz_range)
     return x_range, yz_range
 
 def _surface_obj(name, colour, opacity, grid):
-    if not grid or len(grid) < 3 or not grid[0] or len(grid[0]) < 2:
+    if not grid or len(grid) != 3 or not all(isinstance(a, (list, tuple)) and a and isinstance(a[0], (list, tuple)) and a[0] for a in grid):
         return None
     return {"name": name, "type": "surface", "layer": name, "color": colour,
             "opacity": opacity, "x": grid[0], "y": grid[1], "z": grid[2],
@@ -262,7 +283,18 @@ THREEJS_SCRIPT = r"""
     }
   };
   window.threejsSetLayer = function(layer, visible){ var g=groups[layer]; if(g) g.visible=!!visible; };
-  window.setThreejsRange = function(x_range, yz_range){ payload.x_range=x_range; payload.yz_range=yz_range; };
+  window.setThreejsRange = function(x_range, yz_range){
+    payload.x_range=x_range; payload.yz_range=yz_range;
+    if(payload.layout && payload.layout.scene){
+      payload.layout.scene.xaxis.range=x_range;
+      payload.layout.scene.yaxis.range=yz_range;
+      payload.layout.scene.zaxis.range=yz_range;
+    }
+    var s=Math.max(Math.abs(x_range[1]-x_range[0]), Math.abs(yz_range[1]-yz_range[0]), 10)/2;
+    var eye=(payload.layout && payload.layout.scene && payload.layout.scene.camera && payload.layout.scene.camera.eye) || {x:1.5,y:1.5,z:1.0};
+    camera.position.set(eye.x*s, eye.y*s, eye.z*s);
+    camera.lookAt(0,0,0);
+  };
   var ray=new THREE.Raycaster(); var mouse=new THREE.Vector2();
   renderer.domElement.addEventListener('click', function(e){
     var r=renderer.domElement.getBoundingClientRect();
@@ -501,13 +533,23 @@ def build_threejs_slice_html(plane="xz", data=None, orbit=None, libration_point_
     # in the HTML (the WebGL sprites render the same labels at runtime).
     # rgba(79,195,247,...) = bow-shock/solar-wind fill, rgba(47,214,126,...) = magnetosphere fill.
     ax = PLANE_AXES[plane]
-    svg = ('<svg aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none">'
-           '<rect x="0" y="0" width="100%" height="100%" fill="rgba(79,195,247,0.06)"/>'
-           '<rect x="0" y="0" width="50%" height="100%" fill="rgba(47,214,126,0.10)"/>'
+    # DOM fallback: aspect-preserving SVG with zone fills, axis labels,
+    # and a strong plasma-sheet tail band (x in [-20,-8], -X arrow).
+    # viewBox 900x360 (450,180 centre); horiz axis maps left->right.
+    svg = ('<svg aria-hidden="true" viewBox="0 0 900 360" preserveAspectRatio="xMidYMid meet" '
+           'style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none">'
+           '<defs><marker id="tail-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">'
+           '<path d="M0,0 L8,4 L0,8 Z" fill="#ff8c1a"/></marker></defs>'
+           '<rect x="0" y="0" width="900" height="360" fill="rgba(79,195,247,0.06)"/>'
+           '<rect x="0" y="0" width="450" height="360" fill="rgba(47,214,126,0.10)"/>'
+           '<rect x="250" y="170" width="120" height="20" fill="rgba(255,90,90,0.55)" stroke="#ff5a5a" stroke-width="1.5" stroke-dasharray="5 3"/>'
+           '<line x1="370" y1="180" x2="250" y2="180" stroke="#ff8c1a" stroke-width="2" marker-end="url(#tail-arrow)"/>'
+           '<text x="250" y="160" fill="#ff8c1a">tail toward -X</text>'
+           '<text x="250" y="340" fill="#ff8c1a">tail toward -X</text>'
            f'<text x="2" y="14" fill="#8fd7ff" font-size="12">{ax["horiz_label"]}</text>'
-           f'<text x="98%" y="14" fill="#8fd7ff" font-size="12" text-anchor="end">{ax["horiz_label"]}</text>'
-           f'<text x="2" y="98%" fill="#8fd7ff" font-size="12">{ax["vert_label"]}</text>'
-           f'<text x="98%" y="98%" fill="#8fd7ff" font-size="12" text-anchor="end">{ax["vert_label"]}</text></svg>')
+           f'<text x="898" y="14" fill="#8fd7ff" font-size="12" text-anchor="end">{ax["horiz_label"]}</text>'
+           f'<text x="2" y="358" fill="#8fd7ff" font-size="12">{ax["vert_label"]}</text>'
+           f'<text x="898" y="358" fill="#8fd7ff" font-size="12" text-anchor="end">{ax["vert_label"]}</text></svg>')
     return ('<div id="slice3d-wrap" class="slice3d-wrap" style="width:100%;height:100%;min-height:300px;position:relative">'
             + svg +
             f'<script type="application/json" id="slice3d-data">{json.dumps(payload)}</script>'

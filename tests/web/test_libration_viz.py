@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 import solarwind.interfaces.web.app as web
-from solarwind.infrastructure.viz.plot3d import _build_figure_from_scene
+from solarwind.infrastructure.viz.threejs import build_threejs_scene
 from solarwind.infrastructure.viz.cross_section import build_cross_section
 @pytest.fixture()
 def client(): return TestClient(web.app)
@@ -20,5 +20,5 @@ def test_cross_section_marker_inset():
     d=build_cross_section("xz", p_dyn=2.0, bz_nt=0.0, libration_point_gsm=(235.0,0.0,0.0))
     assert d["libration_point_gsm"]==(235.0,0.0,0.0) and d["earth_magnetosphere_inset"]["r_mp_re"]>0
 def test_figure_dict_marker():
-    fig=_build_figure_from_scene({"timestamp_utc":"2026-01-01T00:00:00+00:00","orbit_kind":"l1_halo","libration_point_gsm":[235.0,0.0,0.0],"orbit":[{"time":"2026-01-01T00:00:00+00:00","gsm_re":[235,0,0],"mlt":12.0,"regime":"solar_wind","velocity_gsm_kms":[0,0,0]}]})
-    names=[t.name for t in fig.data]; assert "libration_point_gsm" in names and "halo_phase" in names and "halo_loop" in names
+    fig=build_threejs_scene({"timestamp_utc":"2026-01-01T00:00:00+00:00","orbit_kind":"l1_halo","libration_point_gsm":[235.0,0.0,0.0],"orbit":[{"time":"2026-01-01T00:00:00+00:00","gsm_re":[235,0,0],"mlt":12.0,"regime":"solar_wind","velocity_gsm_kms":[0,0,0]}]})
+    names=[t["name"] for t in fig["data"]]; assert "libration_point_gsm" in names and "halo_phase" in names and "halo_loop" in names
