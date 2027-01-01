@@ -26,8 +26,9 @@ def serialize_scene(scene) -> dict:
         def _num(v):
             return _r4(v) if v is not None else None
         return {"time": p.time.isoformat(), "gsm_re": [_r4(v) for v in p.gsm_re],
-                "mlt": _r3(p.mlt), "regime": p.regime, "r_mp": _r3(p.r_mp),
+                "mlt": _r3(p.mlt), "mlt_h": _r3(p.mlt), "regime": p.regime, "r_mp": _r3(p.r_mp),
                 "r_re": _r4(p.r_re), "alt_re": _r4(p.alt_re),
+                "alt_km": (round(float(p.alt_re) * 6378.135) if p.alt_re is not None else None),
                 "velocity_gsm_kms": [_r4(v) for v in p.velocity_gsm_kms],
                 "source_tag": getattr(p, "source_tag", None),
                 "lag_min": _num(getattr(p, "lag_min", None)),

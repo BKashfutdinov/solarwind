@@ -108,6 +108,22 @@ def _points(name, pts, color, size=4, layer="orbit", customdata=None):
     return {"name": name, "type": "points", "layer": layer, "color": color, "size": size,
             "points": [[float(v) for v in p] for p in pts], "customdata": customdata or []}
 
+def _orbit_point_size(x_range, yz_range):
+    """Point size inversely proportional to scene span, capped.
+
+    ``span`` is the larger of the x and yz ranges. Size = 100/span,
+    capped at 2.0 (small/near scenes) and floored at 0.3 (far scenes),
+    so a fixed huge size never appears regardless of range.
+    """
+    try:
+        spans = [abs(float(x_range[1]) - float(x_range[0])), abs(float(yz_range[1]) - float(yz_range[0]))]
+    except Exception:
+        spans = []
+    span = max(spans) if spans else 50.0
+    if span <= 0:
+        return 2.0
+    return max(0.3, min(2.0, 100.0 / span))
+
 def build_threejs_scene(scene):
     scene = _require_serialized_scene(scene)
     orb = scene.get("orbit", []) or []
@@ -154,7 +170,7 @@ def build_threejs_scene(scene):
     if len(run) >= 2: objects.append(_line(f"orbit_segment_{run[0]['regime']}", [q["gsm_re"] for q in run], REGIME_COLORS.get(run[0]["regime"], "yellow"), 3))
     now_idx = 0
     if orb:
-        objects.append(_points("orbit_points", [p["gsm_re"] for p in orb], "rgba(255,255,255,0.9)", 4, "orbit",
+        objects.append(_points("orbit_points", [p["gsm_re"] for p in orb], "rgba(255,255,255,0.9)", _orbit_point_size(x_range, yz_range), "orbit",
                                [_orbit_customdata(p, i) for i, p in enumerate(orb)]))
         for i, p in enumerate(orb):
             if p["time"] <= ts: now_idx = i
@@ -425,7 +441,19 @@ def build_threejs_slice(plane="xz", data=None, orbit=None, libration_point_gsm=N
     if orb:
         proj = [[float(p["gsm_re"][{"x":0,"y":1,"z":2}[h]]), float(p["gsm_re"][{"x":0,"y":1,"z":2}[v]])] for p in orb if p.get("gsm_re")]
         if len(proj) >= 2: objects.append(_line("orbit_projection", proj, "#ffffff", 1, "solid", "orbit", True))
-        objects.append(_points("orbit_points_2d", proj, "rgba(255,255,255,0.85)", 3, "orbit", [_orbit_customdata(p, i) for i, p in enumerate(orb)]))
+        # Size inversely proportional to the (preliminary) plane span, capped,
+        # computed from contours already in `objects` so it reflects the
+        # actual rendered range rather than a fixed huge value.
+        _pre_h, _pre_v = [], []
+        for _pt in proj:
+            _pre_h.append(_pt[0]); _pre_v.append(_pt[1])
+        for _o in objects:
+            if _o["type"] in ("line", "fill", "marker"):
+                for _pt in (_o.get("points") or [ _o.get("point") ]):
+                    _pre_h.append(_pt[0]); _pre_v.append(_pt[1])
+        _span_h = (max(_pre_h) - min(_pre_h)) if _pre_h else 50.0
+        _span_v = (max(_pre_v) - min(_pre_v)) if _pre_v else 50.0
+        objects.append(_points("orbit_points_2d", proj, "rgba(255,255,255,0.85)", _orbit_point_size((0.0, _span_h), (0.0, _span_v)), "orbit", [_orbit_customdata(p, i) for i, p in enumerate(orb)]))
         now_idx = 0
         for i, p in enumerate(orb):
             if p.get("time", "") <= (d.get("timestamp_utc", "") or ""): now_idx = i
