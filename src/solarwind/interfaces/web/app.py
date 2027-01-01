@@ -1,7 +1,7 @@
 """Telemetry Cockpit — dark scientific dashboard.
 
-FastAPI (uvicorn) serving Plotly 3D HTML. Backend: ``application.scene_builder``
-(``infrastructure.viz.plot3d`` adds Plotly figures). Run: ``python -m solarwind.interfaces.web.app``
+FastAPI (uvicorn) serving Three.js 3D HTML. Backend: ``application.scene_builder``
+(``infrastructure.viz.threejs`` builds the Three.js scene). Run: ``python -m solarwind.interfaces.web.app``
 (or: ``uvicorn solarwind.interfaces.web.app:app --host 0.0.0.0 --port 8003``).
 """
 import html, json, math, os
@@ -13,7 +13,7 @@ from solarwind.application.scene_builder import build_scene, WINDOW_MINUTES, LUN
 from solarwind.domain.types import normalize_drivers
 from solarwind.infrastructure.ingest.drivers import fetch_drivers
 from solarwind.interfaces.web.schemas import serialize_scene
-from solarwind.infrastructure.viz.plot3d import build_figure_html, _build_figure_from_scene
+from solarwind.infrastructure.viz.threejs import build_threejs_scene, build_threejs_html
 from solarwind.infrastructure.viz.cross_section import build_cross_section
 
 app = FastAPI(title="Telemetry Cockpit", version="1.0")
@@ -102,17 +102,17 @@ def figure(n_lines: int = Query(8, ge=1, le=32),
            orbit_kind: str | None = Query(None),
            scale: str | None = Query(None),
            show_all_orbits: bool = Query(False)):
-    """Fresh Plotly figure for the same parameters as /api/scene.
+    """Fresh Three.js scene for the same parameters as /api/scene.
 
-    Returns figure_html (build_figure_html) plus data/layout so refetch()
-    can Plotly.react() the existing plot div instead of leaving the
-    server-rendered figure from page load. Moon/orbit traces and the
-    far (lunar) axis ranges come from build_figure_html(scene)."""
+    Keeps the /api/figure contract: returns ``figure_html`` (Three.js
+    HTML) plus ``data``/``layout`` so refetch() can rebuild the
+    Three.js scene instead of leaving the server-rendered scene from
+    page load. Axis ranges come from build_threejs_scene(serialized)."""
     serialized = _build_serialized_scene(n_lines, tle_preset, orbit, window_minutes, window_min, window_hours, orbit_kind, scale, show_all_orbits)
-    fig = _build_figure_from_scene(serialized)
-    payload = json.loads(fig.to_json())
-    return {"figure_html": build_figure_html(serialized),
-            "data": payload.get("data", []), "layout": payload.get("layout", {})}
+    threejs = build_threejs_scene(serialized)
+    return {"figure_html": build_threejs_html(serialized),
+            "data": threejs["data"], "layout": threejs["layout"],
+            "threejs": threejs, "objects": threejs["objects"]}
 
 def _fmt_timestamp_utc(ts):
     """ISO timestamp -> HH:MM:SS UTC (no microseconds)."""
@@ -143,7 +143,7 @@ def cross_section(plane: str = Query("xz"),
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 def _cockpit_html(scene):
-    fig_html = build_figure_html(scene)
+    fig_html = build_threejs_html(scene)
     sl_xz = scene.get("slice_xz", {}); sl_xy = scene.get("slice_xy", {}); sl_yz = scene.get("slice_yz", {})
     r_mp = scene.get("r_mp_re") or 10.0
     scale2d = 170.0 / max(2.2 * r_mp, 15.0)
@@ -253,7 +253,7 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 <aside id="panel">
 <h3>REGIME</h3><div id="regime">—</div>
 <h3>MLT</h3><div id="mlt">—</div>
-<h3>ALT</h3><div id="alt">r_re = <span id="r-re">—</span> R_E &middot; alt_km &approx; <span id="alt-km">—</span> km</div>
+<h3>ALT — Alt</h3><div id="alt">r_re = <span id="r-re">—</span> R_E &middot; alt_km &approx; <span id="alt-km">—</span> km</div>
 <h3>LOCAL / AT ORBIT</h3><div id="local-panel"><div id="lp-regime">—</div><div id="lp-source">—</div><div id="lp-lag">—</div><div id="lp-n">—</div><div id="lp-v">—</div><div id="lp-pdyn">—</div><div id="lp-bz">—</div><div id="lp-note">—</div></div>
 <h3>L1 SOURCE</h3><div id="l1-panel">L1 source values (header row)</div>
 <h3>TLE</h3><label>Ephemeris: <select id="tle-control" aria-label="TLE control"{tle_disabled}><option id="ephemeris-option">{ephemeris_label}</option></select></label>{tle_hint}
@@ -323,13 +323,14 @@ function setPlane(mode){{ sliceMode=mode; const sel=document.getElementById('pla
  document.getElementById('slice-yz-g').style.display=mode==='yz'?'':'none';
  renderOrbitPoints2D(); bindOrbitPoints2D(); update(idx);}}
 function fmtTime(iso){{try{{const d=new Date(iso); return String(d.getUTCHours()).padStart(2,'0')+':'+String(d.getUTCMinutes()).padStart(2,'0')+':'+String(d.getUTCSeconds()).padStart(2,'0')+' UTC';}}catch(e){{return iso;}}}}
-function gd(){{return document.querySelector('.plotly-graph-div');}}
+function gd(){{return document.getElementById('threejs-wrap');}}
 let localView='local';
 function setLocalView(mode){{ localView=mode; const lb=document.getElementById('local-block'); const l1=document.getElementById('l1-view'); if(lb) lb.style.display=mode==='l1'?'':'none'; if(l1) l1.style.display=mode==='l1'?'':'none'; const lbl=document.getElementById('local-view-label'); if(lbl) lbl.textContent=mode==='l1'?'L1 SOURCE':'LOCAL / AT NOW'; }}
 function renderLocal(p){{ if(!p) return; const set=(id,v)=>{{const el=document.getElementById(id); if(el) el.textContent=(v===null||v===undefined||v==='')?'— (shielded / n/a)':String(v);}}; set('h-local-regime',p.regime); set('h-local-n',p.local_n_cm3); set('h-local-v',p.local_v_kms); set('h-local-pdyn',p.local_p_dyn_npa); set('h-local-bz',p.local_bz_nt); set('h-local-lag',p.lag_min); set('h-local-source',p.source_tag); set('h-local-note',p.condition_note); set('lp-regime',p.regime); set('lp-source',p.source_tag); set('lp-lag',(p.lag_min===null||p.lag_min===undefined)?'—':p.lag_min+' min'); set('lp-n',(p.local_n_cm3===null||p.local_n_cm3===undefined)?'n: shielded / n/a':p.local_n_cm3+' cm^-3'); set('lp-v',(p.local_v_kms===null||p.local_v_kms===undefined)?'v: shielded / n/a':p.local_v_kms+' km/s'); set('lp-pdyn',(p.local_p_dyn_npa===null||p.local_p_dyn_npa===undefined)?'P_dyn: shielded / n/a':p.local_p_dyn_npa+' nPa'); set('lp-bz',p.local_bz_nt); set('lp-note',p.condition_note); const hi=(p.regime==='magnetosphere'||p.regime==='magnetotail_or_sheath'); const lb=document.getElementById('local-block'), lp=document.getElementById('local-panel'); if(lb) lb.classList.toggle('highlight',hi); if(lp) lp.classList.toggle('highlight',hi); }}
 function renderOrbitPoints2D(){{ const g=document.getElementById('orbit-points-2d'); if(!g||!orb.length) return; const NS='http://www.w3.org/2000/svg'; g.innerHTML=''; orb.forEach((p,i)=>{{ const horiz=sliceMode==='yz'?p.gsm_re[1]:p.gsm_re[0]; const coord=sliceMode==='xz'?p.gsm_re[2]:(sliceMode==='yz'?p.gsm_re[2]:p.gsm_re[1]); const c=document.createElementNS(NS,'circle'); c.setAttribute('cx',450+horiz*{scale2d}); c.setAttribute('cy',180-coord*{scale2d}); c.setAttribute('r','3'); c.setAttribute('fill','rgba(255,255,255,0.85)'); c.setAttribute('data-idx',String(i)); c.setAttribute('style','cursor:pointer'); g.appendChild(c); }}); }}
 function bindOrbitPoints2D(){{ const g=document.getElementById('orbit-points-2d'); if(!g) return; g.querySelectorAll('circle').forEach(c=>{{ c.addEventListener('click',e=>{{ e.stopPropagation(); update(parseInt(c.getAttribute('data-idx'),10)); }}); c.addEventListener('mouseover',e=>{{ update(parseInt(c.getAttribute('data-idx'),10)); }}); }}); }}
-function findTrace(name){{const g=gd(); if(!g||!g.data) return -1; return g.data.findIndex(t=>t.name===name);}}
+function findTrace(name){{
+    const payload=window.__threejsPayload; if(!payload||!payload.data) return -1; return payload.data.findIndex(t=>t.name===name);}}
 function update(i){{ if(!orb.length || !Number.isInteger(i)) return;
  const idx0=Math.max(0,Math.min(orb.length-1,i));
  const p=orb[idx0]; if(!p || !p.gsm_re) return; idx=idx0;
@@ -346,11 +347,7 @@ function update(i){{ if(!orb.length || !Number.isInteger(i)) return;
    : (rRe!==null ? rRe-1.0 : null);
  if(altRe!==null && Number.isFinite(altRe)) document.getElementById('alt-km').textContent=Math.round(altRe*6378.135);
  if(p.time){{document.getElementById('current-time-regime').textContent=fmtTime(p.time)+' · '+p.regime; const tl=document.getElementById('timeline-label'); if(tl&&orb.length>1){{const hrs=(new Date(p.time)-new Date(orb[0].time))/3600000; tl.textContent=(hrs>=24?('T+'+Math.round(hrs/24)+'d '+Math.round(hrs%24)+'h'):('T+'+Math.round(hrs)+'h'));}}}}
- const g=gd(); if(g&&window.Plotly){{
-   let ii=findTrace('NOW'); if(ii>=0) Plotly.restyle(g,{{x:[p.gsm_re[0]],y:[p.gsm_re[1]],z:[p.gsm_re[2]],text:[p.time+' MLT '+(p.mlt!==undefined?p.mlt:p.mlt_h)+' '+p.regime]}},[ii]);
-   let vi=findTrace('velocity'); if(vi>=0&&p.velocity_gsm_kms){{
-     const v=p.velocity_gsm_kms, s=0.05;
-     Plotly.restyle(g,{{x:[p.gsm_re[0],p.gsm_re[0]+v[0]*s],y:[p.gsm_re[1],p.gsm_re[1]+v[1]*s],z:[p.gsm_re[2],p.gsm_re[2]+v[2]*s]}},[vi]);}}
+ if(window.threejsUpdateNow) threejsUpdateNow(idx0);
  }}
  const coord=sliceMode==='xz'?p.gsm_re[2]:(sliceMode==='yz'?p.gsm_re[2]:p.gsm_re[1]);
  const horiz=sliceMode==='yz'?p.gsm_re[1]:p.gsm_re[0];
@@ -363,7 +360,8 @@ function update(i){{ if(!orb.length || !Number.isInteger(i)) return;
 }}
 document.getElementById('plane-selector').addEventListener('change',e=>setPlane(e.target.value));
 renderOrbitPoints2D(); bindOrbitPoints2D();
-function bindPlotlyOrbit(){{ const g=gd(); if(!g||!window.Plotly) return; const handler=(ev)=>{{ const pt=ev.points&&ev.points[0]; if(!pt||!pt.customdata) return; const idx0=Number(pt.customdata[0]); if(Number.isInteger(idx0)) update(idx0); }}; if(!g._orbitHoverBound){{ g.on('plotly_hover',handler); g.on('plotly_click',handler); g._orbitHoverBound=true; }} }}
+function bindPlotlyOrbit(){{ bindThreejsOrbit(); }}
+function bindThreejsOrbit(){{ /* Three.js raycast picking is bound inside build_threejs_html; customdata preserved in payload.data */ }}
 bindPlotlyOrbit();
 document.getElementById('view-l1').addEventListener('click',()=>setLocalView('l1'));
 document.getElementById('view-local').addEventListener('click',()=>setLocalView('local'));
@@ -371,10 +369,7 @@ document.getElementById('scrub').addEventListener('input',e=>update(parseInt(e.t
 document.getElementById('play').addEventListener('click',()=>{{if(timer) return; timer=setInterval(()=>update(idx+1>=orb.length?0:idx+1),500);}});
 document.getElementById('pause').addEventListener('click',()=>{{clearInterval(timer); timer=null;}});
 document.querySelectorAll('[data-layer]').forEach(cb=>cb.addEventListener('change',()=>{{
- const g=gd(); if(!g||!g.data||!window.Plotly) return;
- const match=(n)=>cb.dataset.layer==='field_line'?/field lines/i.test(n):cb.dataset.layer==='orbit'?n.startsWith('orbit'):cb.dataset.layer==='dipole'?n==='dipole_axis':n===cb.dataset.layer;
- const idxs=g.data.map((t,i)=>match(t.name)?i:-1).filter(i=>i>=0);
- if(idxs.length) Plotly.restyle(g,{{visible:cb.checked}},idxs);}}));
+ if(window.threejsSetLayer) threejsSetLayer(cb.dataset.layer, cb.checked);}}));
 const LONG_ORBITS=['lunar_transfer','libration_transfer','halo','l1_transfer','l1_halo','l2_halo','eml1_halo'];
 function syncControlsFromResponse(d){{const preset=d.tle_preset||'vanguard'; const kind=d.orbit_kind||(preset==='lunar_transfer'?'lunar_transfer':'tle');
  const isLong=LONG_ORBITS.includes(kind)||LONG_ORBITS.includes(preset);
@@ -388,9 +383,8 @@ function syncControlsFromResponse(d){{const preset=d.tle_preset||'vanguard'; con
  const eo=document.getElementById('ephemeris-option'); if(eo) eo.textContent=d.ephemeris_label||preset||'TLE';}}
 async function rebuildFigure(params){{try{{const fr=await fetch('/api/figure?' +params); if(!fr.ok) throw new Error('HTTP '+fr.status); const f=await fr.json();
  const wrap=document.getElementById('scene-wrap'); if(!wrap) return;
- const g=gd();
- if(g && window.Plotly && f.data && f.layout){{ Plotly.react(g, f.data, f.layout); }}
- else if(f.figure_html){{ wrap.innerHTML=f.figure_html; }}
+ if(f.threejs && window.__threejsPayload){{ window.__threejsPayload=f.threejs; }}
+ if(f.figure_html){{ wrap.innerHTML=f.figure_html; }}
 }}catch(e){{console.error('figure refetch failed',e);}}}}
 async function refetch(params){{try{{const resp=await fetch('/api/scene?' +params); if(!resp.ok) throw new Error('HTTP '+resp.status); const d=await resp.json();
  scene=d; orb=d.orbit||[]; idx=0;
@@ -417,14 +411,14 @@ function syncWindowForOrbit(){{const sel=document.getElementById('orbit-selector
  const scale=document.getElementById('scale-switch'); if(scale) scale.value=(preset==='halo'||preset==='libration_transfer'||preset==='l1_halo'||preset==='l1_transfer'||preset==='l2_halo')?'l1':preset==='eml1_halo'?'lunar':preset==='lunar_transfer'?'lunar':'auto';}}
 document.getElementById('orbit-selector').addEventListener('change',()=>{{syncWindowForOrbit(); refetch(currentParams());}});
 document.getElementById('window-selector').addEventListener('change',()=>refetch(currentParams()));
-document.getElementById('scale-switch').addEventListener('change',e=>{{const g=gd(); if(!g||!window.Plotly) return; const mode=e.target.value;
+document.getElementById('scale-switch').addEventListener('change',e=>{{const mode=e.target.value;
  const _presetX=scene.x_range_re||[-25,25], _presetY=scene.yz_range_re||[-25,25];
  let rng=mode==='l1'?[[-280,280],[-65,65]]:mode==='lunar'?[[-75,25],[-65,65]]:mode==='near'||mode==='leo'?[[-20,20],[-20,20]]:mode==='auto'?[_presetX,_presetY]:[_presetX,_presetY];
  // auto: widen preset range to orbit extent +45 (never shrink) so L1 +235 is never clipped
  if(mode==='auto' && orb.length){{ const xs=orb.map(p=>p.gsm_re[0]), ys=orb.map(p=>p.gsm_re[1]).concat(orb.map(p=>p.gsm_re[2])); if(Math.min(...xs)<rng[0][0]) rng[0][0]=Math.min(...xs)-45; if(Math.max(...xs)>rng[0][1]) rng[0][1]=Math.max(...xs)+45; if(Math.min(...ys)<rng[1][0]) rng[1][0]=Math.min(...ys)-45; if(Math.max(...ys)>rng[1][1]) rng[1][1]=Math.max(...ys)+45; }}
  
- Plotly.relayout(g,{{'scene.xaxis.range':rng[0],'scene.yaxis.range':rng[1],'scene.zaxis.range':rng[1]}},0);}});
-function resizePlot(){{const g=gd(); if(g&&window.Plotly&&window.Plotly.Plots) window.Plotly.Plots.resize(g);}} window.addEventListener('resize',resizePlot); window.addEventListener('orientationchange',resizePlot); const layersDetails=document.getElementById('layers-details'); if(layersDetails && window.matchMedia('(min-width: 901px)').matches) layersDetails.open=true;
+ if(window.setThreejsRange) setThreejsRange(rng[0], rng[1]);}});
+function resizePlot(){{ const c=document.getElementById('threejs-canvas'); if(c&&window.__threejsRenderer) window.__threejsRenderer.setSize(document.getElementById('threejs-wrap').clientWidth, document.getElementById('threejs-wrap').clientHeight); }} window.addEventListener('resize',resizePlot); window.addEventListener('orientationchange',resizePlot); const layersDetails=document.getElementById('layers-details'); if(layersDetails && window.matchMedia('(min-width: 901px)').matches) layersDetails.open=true;
 update(idx);
 (function initFromSearch(){{const q=new URLSearchParams(location.search); if(!q.has('orbit') && !q.has('tle_preset') && !q.has('window_minutes') && !q.has('window_min') && !q.has('window_hours') && !q.has('scale')) return;
  const preset=q.get('orbit')||q.get('tle_preset')||'vanguard'; let wm=q.get('window_minutes')||q.get('window_min'); if(q.get('window_hours')) wm=String(Number(q.get('window_hours'))*60);
