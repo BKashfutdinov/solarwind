@@ -74,6 +74,11 @@ def _build_serialized_scene(n_lines=8, tle_preset=None, orbit=None, window_minut
                             window_min=None, window_hours=None, orbit_kind=None, scale=None, show_all_orbits=None):
     preset, wm, wh, _scale = _resolve_scene_params(tle_preset, orbit, window_minutes, window_min, window_hours, scale, show_all_orbits)
     kind = orbit_preset(preset)["kind"]
+    # Accept a preset id (e.g. l1_halo / iss / low_inclination) as orbit_kind:
+    # normalise it to that preset's kind, so the UI's exact preset ids work
+    # wherever a kind is expected. Unknown values still 422.
+    if orbit_kind is not None and orbit_kind in ORBIT_PRESETS:
+        orbit_kind = orbit_preset(orbit_kind)["kind"]
     if orbit_kind is not None and orbit_kind not in ("tle", "lunar_transfer", "libration_transfer", "halo", "l1_transfer", "l1_halo", "l2_halo", "eml1_halo"):
         raise HTTPException(status_code=422, detail="orbit_kind must be one of tle/lunar_transfer/libration_transfer/halo")
     if orbit_kind is not None and orbit_kind != kind:
@@ -148,7 +153,7 @@ def cross_section(plane: str = Query("xz"),
 
 def _cockpit_html(scene):
     fig_html = build_threejs_html(scene)
-    slice_html = build_threejs_slice_html("xz", data=scene.get("slice_xz", {}), orbit=scene.get("orbit", []), libration_point_gsm=scene.get("libration_point_gsm"))
+    slice_html = build_threejs_slice_html("xz", data=scene.get("slice_xz", {}), orbit=scene.get("orbit", []), libration_point_gsm=scene.get("libration_point_gsm"), reference_orbits=scene.get("reference_orbits", []))
     orb = scene.get("orbit", [])
     now_idx = 0
     for i, p in enumerate(orb):
@@ -182,6 +187,12 @@ def _cockpit_html(scene):
     pdisp = _disp(scene.get("p_dyn_npa"), "%.2f"); rmdisp = _disp(scene.get("r_mp_re"), "%.1f")
     bzdisp = _disp(scene.get("bz_gsm_nt"), "%+.1f"); dtdisp = _disp(scene.get("dst_nt", 0), "%.1f")
     badge_esc = html.escape(badge); badge_cls_esc = html.escape(badge_cls); pdisp_esc = html.escape(pdisp); rmdisp_esc = html.escape(rmdisp); bzdisp_esc = html.escape(bzdisp); dtdisp_esc = html.escape(dtdisp)
+    # UI options are generated from ORBIT_PRESETS (exact preset ids, in
+    # catalog order) so the select can never drift from /api/scene
+    # validation (e.g. iss, not iss_leo; low_inclination, not low).
+    orbit_options = "".join(
+        f'<option value="{html.escape(pid)}"{ " selected" if scene.get("tle_preset")==pid else ""}>{html.escape(ORBIT_PRESETS[pid]["label"])}</option>'
+        for pid in ORBIT_PRESETS)
     pdyn_esc = html.escape(str(scene.get("p_dyn_npa"))); rmp_esc = html.escape(str(scene.get("r_mp_re"))); bz_esc = html.escape(str(scene.get("bz_gsm_nt"))); dst_esc = html.escape(str(scene.get("dst_nt", 0))); time_esc = html.escape(_fmt_timestamp_utc(scene.get("timestamp_utc", ""))); initial_time_esc = html.escape(initial_time); regime_esc = html.escape(str(now_p.get("regime", "")))
     return f"""<!DOCTYPE html>
 <html><head><meta charset="utf-8"><meta name='viewport' content='width=device-width, initial-scale=1, viewport-fit=cover'><title>Telemetry Cockpit</title>
@@ -225,17 +236,7 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 <button id="btn-refresh">Refresh</button></div>
 <div class="header-row-2" aria-label="Metrics"><span class="metric" title="P_dyn exact: {pdyn_esc} nPa">P_dyn <b id="m-pdyn">{pdisp_esc}</b> nPa</span><span class="metric" title="R_mp exact: {rmp_esc} R_E">R_mp <b id="m-rmp">{rmdisp_esc}</b> R_E</span><span class="metric" title="Bz exact: {bz_esc} nT">Bz <b id="m-bz">{bzdisp_esc}</b> nT</span><span class="metric" title="Dst exact: {dst_esc} nT">Dst <b id="m-dst">{dtdisp_esc}</b> nT</span></div>
 <div id="local-block" aria-label="Local environment at orbit vs L1 source"><button id="view-l1" type="button">L1 Source</button><button id="view-local" type="button">At Orbit NOW</button><span id="local-view-label">LOCAL / AT NOW</span><span class="metric">regime <b id="h-local-regime">—</b></span><span class="metric">n <b id="h-local-n">—</b> cm^-3</span><span class="metric">v <b id="h-local-v">—</b> km/s</span><span class="metric">P_dyn <b id="h-local-pdyn">—</b> nPa</span><span class="metric">Bz <b id="h-local-bz">—</b> nT</span><span class="metric">lag <b id="h-local-lag">—</b> min</span><span class="metric">source <b id="h-local-source">—</b></span><span id="h-local-note">—</span><span id="l1-view" style="display:none" class="metric">L1 SOURCE</span></div>
-<div class="header-row-3"><label style="white-space:nowrap">Orbit <select id="orbit-selector" aria-label="Orbit selector">
-<option value="vanguard"{{" selected" if scene.get("tle_preset")=="vanguard" else ""}}>Vanguard-1 TLE</option>
-<option value="low_inclination"{{" selected" if scene.get("tle_preset")=="low_inclination" else ""}}>Low Inclination TLE</option>
-<option value="iss"{{" selected" if scene.get("tle_preset")=="iss" else ""}}>ISS/LEO ~420km TLE</option>
-<option value="lunar_transfer"{{" selected" if scene.get("tle_preset")=="lunar_transfer" else ""}}>Lunar Transfer TLI ~60 R_E</option>
-<option value="libration_transfer"{{" selected" if scene.get("tle_preset")=="libration_transfer" else ""}}>Libration Transfer to L1 ~235 R_E</option>
-<option value="halo"{{" selected" if scene.get("tle_preset")=="halo" else ""}}>L1 Halo (Sun-Earth)</option>
-<option value="l1_halo"{{" selected" if scene.get("tle_preset")=="l1_halo" else ""}}>L1 Halo (Sun-Earth)</option>
-<option value="l1_transfer"{{" selected" if scene.get("tle_preset")=="l1_transfer" else ""}}>L1 Transfer ~235 R_E</option>
-<option value="l2_halo"{{" selected" if scene.get("tle_preset")=="l2_halo" else ""}}>L2 Halo (Sun-Earth)</option>
-<option value="eml1_halo"{{" selected" if scene.get("tle_preset")=="eml1_halo" else ""}}>Earth-Moon L1 Halo</option></select></label>
+<div class="header-row-3"><label style="white-space:nowrap">Orbit <select id="orbit-selector" aria-label="Orbit selector">{orbit_options}</select></label>
 <label style="white-space:nowrap">Window <select id="window-selector" aria-label="Window selector">
 <option value="30" data-kind="tle"{{" selected" if scene.get("window_min")==30 else ""}}>30 min</option>
 <option value="120" data-kind="tle"{{" selected" if scene.get("window_min")==120 else ""}}>120 min</option>
@@ -314,7 +315,7 @@ function fmtTime(iso){{try{{const d=new Date(iso); return String(d.getUTCHours()
 function gd(){{return document.getElementById('threejs-wrap');}}
 let localView='local';
 function setLocalView(mode){{ localView=mode; const lb=document.getElementById('local-block'); const l1=document.getElementById('l1-view'); if(lb) lb.style.display=mode==='l1'?'':'none'; if(l1) l1.style.display=mode==='l1'?'':'none'; const lbl=document.getElementById('local-view-label'); if(lbl) lbl.textContent=mode==='l1'?'L1 SOURCE':'LOCAL / AT NOW'; }}
-function renderLocal(p){{ if(!p) return; const set=(id,v)=>{{const el=document.getElementById(id); if(el) el.textContent=(v===null||v===undefined||v==='')?'— (shielded / n/a)':String(v);}}; set('h-local-regime',p.regime); set('h-local-n',p.local_n_cm3); set('h-local-v',p.local_v_kms); set('h-local-pdyn',p.local_p_dyn_npa); set('h-local-bz',p.local_bz_nt); set('h-local-lag',p.lag_min); set('h-local-source',p.source_tag); set('h-local-note',p.condition_note); set('lp-regime',p.regime); set('lp-source',p.source_tag); set('lp-lag',(p.lag_min===null||p.lag_min===undefined)?'—':p.lag_min+' min'); set('lp-n',(p.local_n_cm3===null||p.local_n_cm3===undefined)?'n: shielded / n/a':p.local_n_cm3+' cm^-3'); set('lp-v',(p.local_v_kms===null||p.local_v_kms===undefined)?'v: shielded / n/a':p.local_v_kms+' km/s'); set('lp-pdyn',(p.local_p_dyn_npa===null||p.local_p_dyn_npa===undefined)?'P_dyn: shielded / n/a':p.local_p_dyn_npa+' nPa'); set('lp-bz',p.local_bz_nt); set('lp-note',p.condition_note); const hi=(p.regime==='magnetosphere'||p.regime==='magnetotail_or_sheath'); const lb=document.getElementById('local-block'), lp=document.getElementById('local-panel'); if(lb) lb.classList.toggle('highlight',hi); if(lp) lp.classList.toggle('highlight',hi); }}
+function renderLocal(p){{ if(!p) return; const D=(scene&&scene.drivers)||{{}}; const num=v=>(v===null||v===undefined||v==='')?null:Number(v); const n=(()=>{{let v=num(p.local_n_cm3); if(v===null||!Number.isFinite(v)) v=num(D.n_cm3); return (v!==null&&Number.isFinite(v))?v:null;}})(); const v=(()=>{{let vv=num(p.local_v_kms); if(vv===null||!Number.isFinite(vv)) vv=num(D.v_kms); return (vv!==null&&Number.isFinite(vv))?vv:null;}})(); const pd=(()=>{{let vv=num(p.local_p_dyn_npa); if(vv===null||!Number.isFinite(vv)) vv=num(scene.p_dyn_npa); if((vv===null||!Number.isFinite(vv))&&n!==null&&v!==null) vv=1.6726e-6*n*v*v; return (vv!==null&&Number.isFinite(vv))?vv:null;}})(); const bz=(()=>{{let vv=num(p.local_bz_nt); if(vv===null||!Number.isFinite(vv)) vv=num(D.bz); if(vv===null||!Number.isFinite(vv)) vv=num(scene.bz_gsm_nt); return (vv!==null&&Number.isFinite(vv))?vv:null;}})(); const lag=(()=>{{let vv=num(p.lag_min); if(vv!==null&&Number.isFinite(vv)) return vv; if(v!==null&&Number.isFinite(v)&&v>0&&p.gsm_re&&p.gsm_re.length>=1) return (235-Number(p.gsm_re[0]))*6378.135/v; return null;}})(); const src=p.source_tag||(p.regime==='magnetosphere'||p.regime==='inside_earth'?'shielded_magnetosphere':(p.regime==='magnetotail_or_sheath'?'sheath_attenuated':'advected_L1')); const reg=p.regime||''; const set=(id,v)=>{{const el=document.getElementById(id); if(el) el.textContent=(v===null||v===undefined||v==='')?'— (shielded / n/a)':String(v);}}; set('h-local-regime',reg); set('h-local-n',n); set('h-local-v',v); set('h-local-pdyn',pd); set('h-local-bz',bz); set('h-local-lag',lag); set('h-local-source',src); set('h-local-note',p.condition_note); const set2=(id,v,unit)=>{{const el=document.getElementById(id); if(el) el.textContent=(v===null||v===undefined||v==='')?'— (shielded / n/a)':String(v)+(unit||'');}}; set2('lp-regime',reg); set2('lp-source',src); set2('lp-lag',lag,' min'); set2('lp-n',n,' cm^-3'); set2('lp-v',v,' km/s'); set2('lp-pdyn',pd,' nPa'); set2('lp-bz',bz,' nT'); set('lp-note',p.condition_note); const hi=(reg==='magnetosphere'||reg==='magnetotail_or_sheath'); const lb=document.getElementById('local-block'), lp=document.getElementById('local-panel'); if(lb) lb.classList.toggle('highlight',hi); if(lp) lp.classList.toggle('highlight',hi); }}
 function renderOrbitPoints2D(){{ /* Three.js slice raycast picking */ }}
 function bindOrbitPoints2D(){{ /* Three.js slice raycast picking */ }}
 function findTrace(name){{
@@ -361,7 +362,7 @@ document.getElementById('scrub').addEventListener('input',e=>update(parseInt(e.t
 document.getElementById('play').addEventListener('click',playTimeline);
 document.getElementById('pause').addEventListener('click',pauseTimeline);
 document.querySelectorAll('[data-layer]').forEach(cb=>cb.addEventListener('change',()=>{{
- if(window.threejsSetLayer) threejsSetLayer(cb.dataset.layer, cb.checked);}}));
+ window.__layerState=window.__layerState||{{}}; window.__layerState[cb.dataset.layer]=cb.checked; if(window.threejsSetLayer) threejsSetLayer(cb.dataset.layer, cb.checked); if(window.threejsSetSliceLayer) threejsSetSliceLayer(cb.dataset.layer, cb.checked);}}));
 const LONG_ORBITS=['lunar_transfer','libration_transfer','halo','l1_transfer','l1_halo','l2_halo','eml1_halo'];
 function syncControlsFromResponse(d){{const preset=d.tle_preset||'vanguard'; const kind=d.orbit_kind||(preset==='lunar_transfer'?'lunar_transfer':'tle');
  const isLong=LONG_ORBITS.includes(kind)||LONG_ORBITS.includes(preset);
@@ -432,6 +433,7 @@ document.getElementById('scale-switch').addEventListener('change',async e=>{{con
  if(orb.length){{ const xs=orb.map(p=>p.gsm_re[0]), ys=orb.map(p=>p.gsm_re[1]).concat(orb.map(p=>p.gsm_re[2])); if(Math.min(...xs)<rng[0][0]) rng[0][0]=Math.min(...xs)-45; if(Math.max(...xs)>rng[0][1]) rng[0][1]=Math.max(...xs)+45; if(Math.min(...ys)<rng[1][0]) rng[1][0]=Math.min(...ys)-45; if(Math.max(...ys)>rng[1][1]) rng[1][1]=Math.max(...ys)+45; }}
  if(window.setThreejsRange) setThreejsRange(rng[0], rng[1]);}});
 function resizePlot(){{ const c=document.getElementById('threejs-canvas'); if(c&&window.__threejsRenderer) window.__threejsRenderer.setSize(document.getElementById('threejs-wrap').clientWidth, document.getElementById('threejs-wrap').clientHeight); }} window.addEventListener('resize',resizePlot); window.addEventListener('orientationchange',resizePlot); const layersDetails=document.getElementById('layers-details'); if(layersDetails && window.matchMedia('(min-width: 901px)').matches) layersDetails.open=true;
+window.__layerState={{}}; document.querySelectorAll('[data-layer]').forEach(cb=>{{ window.__layerState[cb.dataset.layer]=cb.checked; }}); if(window.__applyThreejsLayers) __applyThreejsLayers();
 update(idx);
 (function initFromSearch(){{const q=new URLSearchParams(location.search); if(!q.has('orbit') && !q.has('tle_preset') && !q.has('window_minutes') && !q.has('window_min') && !q.has('window_hours') && !q.has('scale')) return;
  const preset=q.get('orbit')||q.get('tle_preset')||'vanguard'; let wm=q.get('window_minutes')||q.get('window_min'); if(q.get('window_hours')) wm=String(Number(q.get('window_hours'))*60);
