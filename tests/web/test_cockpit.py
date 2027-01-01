@@ -150,3 +150,39 @@ def test_legend_single_row_under_header(client, monkeypatch):
     assert fig.layout.showlegend is True and fig.layout.legend.orientation == "h"
     assert "Orange=magnetopause" in (fig.layout.legend.title.text or "")
     assert fig.layout.legend.y < 0.1  # legend at bottom, modebar (default top-right) does not overlap
+
+def test_timeline_now_sync_threejs(client, monkeypatch):
+    monkeypatch.setattr(web, "build_scene", lambda *a, **k: {
+        "timestamp_utc": "2026-01-01T00:00:00+00:00", "live": True, "r_mp_re": 10.0,
+        "p_dyn_npa": 1.0, "bz_gsm_nt": 0.0, "dst_nt": 0.0, "tle_preset": "vanguard",
+        "window_min": 30, "drivers": {}, "field_lines": [], "field_line_meta": [],
+        "orbit": [{"time": "2026-01-01T00:00:00+00:00", "gsm_re": [1, 0, 0], "mlt": 12.0,
+                   "regime": "magnetosphere", "velocity_gsm_kms": [1, 0, 0]},
+                  {"time": "2026-01-01T01:00:00+00:00", "gsm_re": [2, 0, 0], "mlt": 12.0,
+                   "regime": "magnetosphere", "velocity_gsm_kms": [0, 1, 0]}],
+        "slice_xz": {"magnetopause": {"x": [10], "z": [0]}, "bow_shock": {"x": [13], "z": [0]}, "earth": {"x": [1], "z": [0]}}})
+    r = client.get("/")
+    assert r.status_code == 200
+    # Timeline slider + Play/Pause drive the single update() entry point.
+    assert 'id="scrub"' in r.text and 'id="play"' in r.text and 'id="pause"' in r.text
+    assert "playTimeline" in r.text and "pauseTimeline" in r.text
+    assert 'id="velocity-vector"' in r.text
+    # NOW sync: both Three.js views are updated from the same index.
+    assert "threejsUpdateNow(idx0)" in r.text and "threejsSliceUpdateNow(idx0)" in r.text
+    assert "threejs-velocity-line" in r.text and "threejs-velocity-2d" in r.text
+
+def test_threejs_now_and_velocity_payload():
+    from solarwind.infrastructure.viz.threejs import build_threejs_scene, build_threejs_slice
+    scene = {"timestamp_utc": "2026-01-01T00:30:00+00:00", "p_dyn_npa": 1.0, "r_mp_re": 10.0,
+            "orbit": [{"time": "2026-01-01T00:00:00+00:00", "gsm_re": [1, 0, 0], "mlt": 12.0,
+                       "regime": "magnetosphere", "velocity_gsm_kms": [1, 0, 0]},
+                      {"time": "2026-01-01T01:00:00+00:00", "gsm_re": [2, 0, 0], "mlt": 12.0,
+                       "regime": "magnetosphere", "velocity_gsm_kms": [0, 1, 0]}],
+            "slice_xz": {"magnetopause": {"x": [10], "z": [0]}, "bow_shock": {"x": [13], "z": [0]}}}
+    t3 = build_threejs_scene(scene)
+    assert t3["now_index"] == 0 and t3["now"]["point"] == [1.0, 0.0, 0.0]
+    assert t3["velocity"]["points"][1] == [1.05, 0.0, 0.0]  # 0.05 * velocity
+    sl = build_threejs_slice("xz", data=scene["slice_xz"], orbit=scene["orbit"])
+    assert sl["now_index"] == 0
+    assert any(o["name"] == "velocity_2d" for o in sl["objects"])
+    assert any(o["name"] == "NOW_2d" for o in sl["objects"])
