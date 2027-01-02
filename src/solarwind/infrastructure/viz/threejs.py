@@ -10,7 +10,15 @@ Axis ranges replicate the widening rules: preset
 ranges are kept verbatim unless an orbit point lies outside them, in
 which case the bound is moved to the extreme point +/- 45 R_E.
 """
-import math, json
+import math, json, pathlib
+
+def _load_local_three():
+    try:
+        return (pathlib.Path(__file__).parent / "static" / "three.min.js").read_text()
+    except Exception:
+        return ""
+
+LOCAL_THREE_JS = _load_local_three()
 
 __all__ = ["build_threejs_scene", "build_threejs_html"]
 
@@ -348,8 +356,10 @@ THREEJS_SCRIPT = r"""
     }
   });
   window.__threejsOrbitControlsUpdate = function(){ if(window.__threejsOrbitControls) window.__threejsOrbitControls.update(); };
-  var _generation=window.__threejsGeneration||0;
-  function animate(){ if(window.__threejsGeneration!==_generation) return; requestAnimationFrame(animate); if(window.__threejsOrbitControls) window.__threejsOrbitControls.update(); renderer.render(scene, camera); }
+  window.__threejsGeneration = window.__threejsGeneration || 0;
+  var _generation = window.__threejsGeneration;
+  function animate(){ if(window.__threejsGeneration !== _generation) return; requestAnimationFrame(animate); if(window.__threejsOrbitControls) window.__threejsOrbitControls.update(); renderer.render(scene, camera); }
+  window.__threejsAnimate = animate;
   animate();
   if(payload.now_index!==undefined) window.threejsUpdateNow(payload.now_index);
 })();
@@ -357,15 +367,19 @@ THREEJS_SCRIPT = r"""
 
 THREEJS_ORBIT_SCRIPT = '\n<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>\n<script type="module">\nimport { OrbitControls } from \'three/addons/controls/OrbitControls.js\';\n(function(){\n  var renderer = window.__threejsRenderer, camera = window.__threejsCamera, scene = window.__threejsScene;\n  var wrap = document.getElementById(\'threejs-wrap\');\n  if(!renderer || !camera || !wrap) return;\n  var controls = new OrbitControls(camera, renderer.domElement);\n  controls.enableDamping = true; controls.dampingFactor = 0.08;\n  controls.enablePan = true; controls.enableZoom = true; controls.enableRotate = true;\n  controls.update();\n  window.__threejsOrbitControls = controls; window.__threejsControls = controls;\n  window.resetThreejsView = function(){ var payload=window.__threejsPayload||{}; var eye=(payload.layout&&payload.layout.scene&&payload.layout.scene.camera&&payload.layout.scene.camera.eye)||{x:1.5,y:1.5,z:1.0}; var scale=Math.max(Math.abs((payload.x_range||[-25,25])[1]-(payload.x_range||[-25,25])[0]), Math.abs((payload.yz_range||[-25,25])[1]-(payload.yz_range||[-25,25])[0]), 10)/2; camera.position.set(eye.x*scale, eye.y*scale, eye.z*scale); controls.target.set(0,0,0); controls.update(); };\n  window.threejsResetView = window.resetThreejsView; window.resetView = window.resetThreejsView;\n  var btn = document.getElementById(\'reset-view\');\n  if(btn && !btn.dataset.bound){ btn.dataset.bound=\'1\'; btn.addEventListener(\'click\', window.resetThreejsView); }\n  // Keep the existing render loop in sync: OrbitControls updates in animate via update() if present.\n  if(window.__threejsAnimate){ /* handled by animate loop calling controls.update */ }\n})();\n</script>'
 
+THREEJS_IMPORTMAP = '<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>'
+THREEJS_ORBIT_MODULE = THREEJS_ORBIT_SCRIPT.split('\n', 1)[1]
+
 def build_threejs_html(scene):
     payload = build_threejs_scene(scene)
     data_json = json.dumps(payload)
     return ('<div id="threejs-wrap" style="width:100%;height:100%;min-height:300px;position:relative">'
             '<button id="reset-view" type="button" title="Reset view" style="position:absolute;top:8px;right:8px;z-index:10;z-index:10">Reset view</button>'
+            + THREEJS_IMPORTMAP + '\n'
             f'<script type="application/json" id="threejs-data">{data_json}</script>'
-            '<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>'
+            f'<script>{LOCAL_THREE_JS}</script>'
             f'<script>{THREEJS_SCRIPT}</script>'
-            + THREEJS_ORBIT_SCRIPT + '</div>')
+            + THREEJS_ORBIT_MODULE + '</div>')
 
 # --- 2D plane (slice) Three.js builder ---
 __all__ += ["build_threejs_slice", "build_threejs_slice_html"]
@@ -699,5 +713,5 @@ def build_threejs_slice_html(plane="xz", data=None, orbit=None, libration_point_
             '<button id="reset-2d-view" type="button" title="Reset view" style="position:absolute;top:8px;right:110px;z-index:10">Reset</button>'
             + svg +
             f'<script type="application/json" id="slice3d-data">{json.dumps(payload)}</script>'
-            '<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>'
+            f'<script>{LOCAL_THREE_JS}</script>'
             f'<script>{THREEJS_SLICE_SCRIPT}</script></div>')

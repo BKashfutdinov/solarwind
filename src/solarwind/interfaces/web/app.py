@@ -8,12 +8,12 @@ import html, json, math, os
 from datetime import datetime as _dt
 
 from fastapi import FastAPI, Query, HTTPException
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from solarwind.application.scene_builder import build_scene, WINDOW_MINUTES, LUNAR_WINDOW_HOURS, LONG_KINDS, ORBIT_PRESETS, orbit_kind_for_preset, orbit_preset, supported_windows_min
 from solarwind.domain.types import normalize_drivers
 from solarwind.infrastructure.ingest.drivers import fetch_drivers
 from solarwind.interfaces.web.schemas import serialize_scene
-from solarwind.infrastructure.viz.threejs import build_threejs_scene, build_threejs_html, build_threejs_slice, build_threejs_slice_html
+from solarwind.infrastructure.viz.threejs import build_threejs_scene, build_threejs_html, build_threejs_slice, build_threejs_slice_html, LOCAL_THREE_JS
 from solarwind.infrastructure.viz.cross_section import build_cross_section
 
 app = FastAPI(title="Telemetry Cockpit", version="1.0")
@@ -21,6 +21,10 @@ app = FastAPI(title="Telemetry Cockpit", version="1.0")
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+@app.get("/static/three.min.js")
+def three_min_js():
+    return Response(content=LOCAL_THREE_JS, media_type="application/javascript")
 
 @app.get("/api/drivers")
 def drivers():
@@ -303,7 +307,7 @@ async function rebuildSlice(mode){{ if(mode==='3d'){{ document.getElementById('s
  var rb2=document.createElement('button'); rb2.id='reset-2d-view'; rb2.type='button'; rb2.title='Reset view';
  rb2.style.cssText='position:absolute;top:8px;right:110px;z-index:10'; rb2.textContent='Reset'; inner.appendChild(rb2);
  var scr=document.createElement('script'); scr.type='application/json'; scr.id='slice3d-data'; scr.textContent=JSON.stringify(d.threejs); wrap.appendChild(scr);
- var src=document.createElement('script'); src.src='https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js';
+ var src=document.createElement('script'); src.src='/static/three.min.js';
  src.onload=function(){{ var s=document.createElement('script'); s.textContent=window.__threejsSliceScript||''; wrap.appendChild(s); if(window.threejsSliceUpdateNow) threejsSliceUpdateNow(idx); }};
  wrap.appendChild(src);
  }}catch(e){{ console.error('slice refetch failed',e); }} }}
@@ -345,7 +349,6 @@ function update(i){{ if(!orb.length || !Number.isInteger(i)) return;
  if(p.velocity_gsm_kms){{const vEl=document.getElementById('velocity-vector'); if(vEl) vEl.textContent='v = '+p.velocity_gsm_kms.map(Number).join(', ')+' km/s';}}
  if(p.time){{document.getElementById('current-time-regime').textContent=fmtTime(p.time)+' · '+p.regime; const tl=document.getElementById('timeline-label'); if(tl&&orb.length>1){{const hrs=(new Date(p.time)-new Date(orb[0].time))/3600000; tl.textContent=(hrs>=24?('T+'+Math.round(hrs/24)+'d '+Math.round(hrs%24)+'h'):('T+'+Math.round(hrs)+'h'));}}}}
  if(window.threejsUpdateNow) threejsUpdateNow(idx0);
- }}
  if(window.threejsSliceUpdateNow) threejsSliceUpdateNow(idx0);
 }}
 document.getElementById('plane-selector').addEventListener('change',e=>setPlane(e.target.value));
