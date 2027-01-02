@@ -202,6 +202,13 @@ def test_tab2_large_screen_three_planes_and_reference(client, monkeypatch):
     # Tab navigation: Tab 1 cockpit + Tab 2 large screen
     assert 'id="tab-nav"' in r.text and 'id="tab-cockpit"' in r.text and 'id="tab-large"' in r.text
     assert "Tab 1" in r.text and "Tab 2" in r.text and "switchTab" in r.text
+    # Regression: panel ids must not collide with nav-button ids
+    # (getElementById('tab-large') returned the button, so .active never
+    # landed on the panel and Tab 2 stayed hidden).
+    assert 'id="panel-cockpit"' in r.text and 'id="panel-large"' in r.text
+    assert r.text.count('data-panel="') == 2
+    assert "pn.getAttribute('data-panel')" in r.text
+    assert "getElementById('tab-cockpit')" not in r.text and "getElementById('tab-large')" not in r.text
     # Three planes, each reusing the existing slice renderer with distinct instance ids
     for plane in ("xz", "xy", "yz"):
         assert f'id="large-slice-{plane}"' in r.text

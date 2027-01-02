@@ -11,7 +11,6 @@ from fastapi import FastAPI, Query, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from solarwind.application.scene_builder import build_scene, WINDOW_MINUTES, LUNAR_WINDOW_HOURS, LONG_KINDS, ORBIT_PRESETS, orbit_kind_for_preset, orbit_preset, supported_windows_min
 from solarwind.domain.types import normalize_drivers
-from solarwind.domain.satellite import compute_satellite_card, satellite_preset, SATELLITE_PRESETS
 from solarwind.infrastructure.ingest.drivers import fetch_drivers
 from solarwind.interfaces.web.schemas import serialize_scene
 from solarwind.infrastructure.viz.threejs import build_threejs_scene, build_threejs_html, build_threejs_slice, build_threejs_slice_html, LOCAL_THREE_JS
@@ -156,34 +155,6 @@ def cross_section(plane: str = Query("xz"),
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-@app.get("/api/satellite-card")
-def satellite_card(mass_kg: float = Query(1500.0, gt=0), length_m: float = Query(2.5, gt=0),
-                 width_m: float = Query(2.5, gt=0), height_m: float = Query(2.0, gt=0),
-                 panel_count: int = Query(2, ge=0), panel_area_m2: float = Query(20.0, ge=0),
-                 panel_angle_deg: float = Query(30.0, ge=0, le=180), cr: float = Query(1.35, ge=0.5, le=2.0),
-                 pressure_n_per_m2: float = Query(1.0, ge=0), mode: str = Query("given"),
-                 alpha_deg: float = Query(0.0, ge=0, le=360), beta_deg: float = Query(0.0, ge=-90, le=90),
-                 preset: str | None = Query(None)):
-    try:
-        if preset is not None:
-            d = satellite_preset(preset)
-            for k, v in d.items():
-                if k == "mass_kg": mass_kg = v
-                elif k == "length_m": length_m = v
-                elif k == "width_m": width_m = v
-                elif k == "height_m": height_m = v
-                elif k == "panel_count": panel_count = v
-                elif k == "panel_area_m2": panel_area_m2 = v
-                elif k == "panel_angle_deg": panel_angle_deg = v
-                elif k == "cr": cr = v
-                elif k == "pressure_n_per_m2": pressure_n_per_m2 = v
-                elif k == "alpha_deg": alpha_deg = v
-                elif k == "beta_deg": beta_deg = v
-        return compute_satellite_card(mass_kg, length_m, width_m, height_m, panel_count,
-            panel_area_m2, panel_angle_deg, cr, pressure_n_per_m2, mode, alpha_deg, beta_deg)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-
 def _cockpit_html(scene):
     fig_html = build_threejs_html(scene)
     slice_html = build_threejs_slice_html("xz", data=scene.get("slice_xz", {}), orbit=scene.get("orbit", []), libration_point_gsm=scene.get("libration_point_gsm"), reference_orbits=scene.get("reference_orbits", []))
@@ -235,7 +206,6 @@ def _cockpit_html(scene):
         f'<option value="{html.escape(pid)}"{ " selected" if scene.get("tle_preset")==pid else ""}>{html.escape(ORBIT_PRESETS[pid]["label"])}</option>'
         for pid in ORBIT_PRESETS)
     pdyn_esc = html.escape(str(scene.get("p_dyn_npa"))); rmp_esc = html.escape(str(scene.get("r_mp_re"))); bz_esc = html.escape(str(scene.get("bz_gsm_nt"))); dst_esc = html.escape(str(scene.get("dst_nt", 0))); time_esc = html.escape(_fmt_timestamp_utc(scene.get("timestamp_utc", ""))); initial_time_esc = html.escape(initial_time); regime_esc = html.escape(str(now_p.get("regime", "")))
-    sat_preset_options = "".join(f'<option value="{html.escape(k)}"{ " selected" if k=="leo_bus" else ""}>{html.escape(v["label"])} — {v["mass_kg"]:.1f} kg, {v["length_m"]:.1f}×{v["width_m"]:.1f}×{v["height_m"]:.1f} m, {v["panel_count"]} panels</option>' for k, v in SATELLITE_PRESETS.items())
     return f"""<!DOCTYPE html>
 <html><head><meta charset="utf-8"><meta name='viewport' content='width=device-width, initial-scale=1, viewport-fit=cover'><title>Telemetry Cockpit</title>
 <style>
@@ -274,7 +244,7 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 #tab-nav{{display:flex;gap:8px;padding:6px 12px;border-bottom:1px solid #223;background:#0a1220}}
 #tab-nav button[aria-selected="true"]{{background:#ff8c1a;color:#05070d;font-weight:bold}}
 .tab-panel{{display:none}} .tab-panel.active{{display:block}}
-#tab-large.active{{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:10px;padding:8px 10px;height:calc(100vh - 240px);min-height:560px;overflow:hidden}}
+#panel-large.active{{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:10px;padding:8px 10px;height:calc(100vh - 240px);min-height:560px;overflow:hidden}}
 .large-plane{{border:1px solid #223;background:#05070d;padding:8px;min-height:0;overflow:hidden;display:flex;flex-direction:column}}
 .large-plane h3{{margin:4px 0;font-size:14px}}
 .large-slice{{flex:1;min-height:0;position:relative}}
@@ -282,15 +252,7 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 #large-reference{{border:1px solid #223;background:#0a1220;padding:8px;overflow:auto}}
 #large-reference h3{{margin:5px 0}}
 #large-reference .ref-row{{font-size:13px;margin:3px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
-@media (max-width: 900px) {{#tab-large.active{{grid-template-columns:1fr;grid-template-rows:auto auto auto auto;height:auto;min-height:0}}}}
-#tab-satellite.active{{display:block;padding:8px 10px;overflow:auto}}
-#satellite-grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}}
-#satellite-grid .card{{border:1px solid #223;background:#0a1220;padding:8px}}
-#satellite-grid input,#satellite-grid select{{width:100%;box-sizing:border-box;background:#05070d;color:#d8e6f5;border:1px solid #335;padding:4px}}
-#satellite-grid label{{display:block;margin:4px 0;font-size:13px}}
-#satellite-scheme{{width:100%;height:auto;display:block;background:#05070d;border:1px solid #223}}
-#satellite-results .metric{{display:block;margin:4px 0}}
-@media (max-width: 900px) {{#tab-satellite.active{{height:auto;overflow:auto}}}}
+@media (max-width: 900px) {{#panel-large.active{{grid-template-columns:1fr;grid-template-rows:auto auto auto auto;height:auto;min-height:0}}}}
 </style></head><body>
 <header title="L1 measurement point -> GSM calculation>
 <div class="header-row-1"><span class="badge {badge_cls_esc}" id="badge">{badge_esc}</span>
@@ -312,11 +274,10 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 <nav id="tab-nav" role="tablist" aria-label="Views">
 <button id="tab-cockpit" role="tab" aria-selected="true" data-tab="cockpit">Tab 1 · Cockpit</button>
 <button id="tab-large" role="tab" aria-selected="false" data-tab="large">Tab 2 · Large screen</button>
-<button id="tab-satellite" role="tab" aria-selected="false" data-tab="satellite">Tab 3 · Satellite card</button>
 </nav>
 </header>
 <span id="status" role="status" aria-live="polite"></span><div id="legend-row" aria-label="Legend"><span><span style="color:#ff8c1a">■</span> Magnetopause (orange)</span><span><span style="color:#2fd67e">■</span> Bow shock / open field lines (green, dashed)</span><span><span style="color:#ffd166">■</span> Radiation belts (yellow, dashed)</span><span><span style="color:#4fc3f7">■</span> Magnetosheath / solar wind</span></div>
-<div id="tab-cockpit" data-panel="cockpit" class="tab-panel active" role="tabpanel">
+<div id="panel-cockpit" data-panel="cockpit" class="tab-panel active" role="tabpanel">
 <main>
 <div id="scene-wrap">{fig_html}</div>
 <aside id="panel">
@@ -353,7 +314,7 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 <div id="velocity-vector" class="compact-time">velocity vector</div>
 </div>
 
-<section id="tab-large" data-panel="large" class="tab-panel" role="tabpanel" aria-label="Large screen">
+<section id="panel-large" data-panel="large" class="tab-panel" role="tabpanel" aria-label="Large screen">
 <div class="large-plane"><h3>X-Z plane</h3><div class="large-slice" id="large-slice-xz">{large_xz_html}</div></div>
 <div class="large-plane"><h3>X-Y plane</h3><div class="large-slice" id="large-slice-xy">{large_xy_html}</div></div>
 <div class="large-plane"><h3>Y-Z plane</h3><div class="large-slice" id="large-slice-yz">{large_yz_html}</div></div>
@@ -371,56 +332,6 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 <p class="ref-row">Dst: <span id="large-dst">{dtdisp_esc}</span> nT · Bz (GSM): <span id="large-bz">{bzdisp_esc}</span> nT</p>
 <div id="large-scale-bar" title="Scale bar: 10 R_E"><span style="display:inline-block;width:100px;border-bottom:2px solid #8fd7ff;border-left:1px solid #8fd7ff;border-right:1px solid #8fd7ff"></span> 10 R_E</div>
 <p class="ref-row">GSM: +X Sun, +Y Dusk, +Z North · Earth centre origin · Empirical model (not MHD).</p>
-</div>
-</section>
-<section id="tab-satellite" data-panel="satellite" class="tab-panel" role="tabpanel" aria-label="Satellite card">
-<div id="satellite-grid">
-<div class="card"><h3>Spacecraft — editable inputs</h3>
-<p><label>Preset <select id="satellite-preset" aria-label="Satellite preset">{sat_preset_options}</select></label></p>
-<label>Mass <b>m</b> (kg) <input id="sat-mass" type="number" step="0.1" min="0.001" value="1500"></label>
-<label>Body length L (m) <input id="sat-length" type="number" step="0.1" min="0.001" value="2.5"></label>
-<label>Body width W (m) <input id="sat-width" type="number" step="0.1" min="0.001" value="2.5"></label>
-<label>Body height H (m) <input id="sat-height" type="number" step="0.1" min="0.001" value="2.0"></label>
-<label>Solar panel count <input id="sat-panel-count" type="number" step="1" min="0" value="2"></label>
-<label>Panel area per panel (m<sup>2</sup>) <input id="sat-panel-area" type="number" step="0.1" min="0" value="20"></label>
-<label>Panel angle vs flow (deg) <input id="sat-panel-angle" type="number" step="1" min="0" max="180" value="30"></label>
-<label>Reflectivity C<sub>R</sub> (default 1.2–1.5) <input id="sat-cr" type="number" step="0.01" min="0.5" max="2" value="1.35"></label>
-<label>Flow pressure P (N/m<sup>2</sup>) <input id="sat-pressure" type="number" step="0.1" min="0" value="1.0"></label>
-</div>
-<div class="card"><h3>A<sub>eff</sub> mode &amp; orientation</h3>
-<label>Mode <select id="sat-mode" aria-label="A_eff mode"><option value="min">Min</option><option value="max">Max (upper estimate)</option><option value="random">Random orientation</option><option value="given" selected>Given angles α, β</option></select></label>
-<label>α — azimuth from +X (deg) <input id="sat-alpha" type="number" step="1" min="0" max="360" value="0"></label>
-<label>β — elevation above X–Y plane (deg) <input id="sat-beta" type="number" step="1" min="-90" max="90" value="0"></label>
-<p class="metric">Projection per face: A·max(0, n·u), n = face normal, u = flow unit vector.</p>
-<p class="metric">Random orientation: A_surf/4 (Cauchy mean projected area; approximation, panels counted once, one-sided).</p>
-<button id="sat-compute" type="button">Compute A<sub>eff</sub></button>
-<p id="sat-note">—</p>
-</div>
-<div class="card" id="satellite-results"><h3>Results</h3>
-<p class="metric">A<sub>eff</sub> = <b id="sat-aeff">—</b> m<sup>2</sup></p>
-<p class="metric">A<sub>eff</sub> / m = <b id="sat-aeff-per-kg">—</b> m<sup>2</sup>/kg</p>
-<p class="metric">a = (P·C<sub>R</sub>·A<sub>eff</sub>) / m = <b id="sat-accel">—</b> m/s<sup>2</sup></p>
-<p class="metric">Body A<sub>eff</sub> = <b id="sat-body-aeff">—</b> m<sup>2</sup> · Panels = <b id="sat-panel-aeff">—</b> m<sup>2</sup></p>
-<p class="metric">Flow u = (<b id="sat-flow">—</b>)</p>
-<div id="sat-face-list"></div>
-</div>
-<div class="card"><h3>Interactive scheme / 3D (SVG)</h3>
-<p>Spacecraft (L×W×H) with flow vector; irradiated faces highlighted (max(0, n·u) &gt; 0).</p>
-<svg id="satellite-scheme" viewBox="0 0 400 300" role="img" aria-label="Spacecraft scheme with flow vector and irradiated faces">
-<defs><marker id="sat-arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#4fc3f7"/></marker></defs>
-<rect x="110" y="70" width="60" height="20" fill="#ffd166" opacity="0.8" stroke="#ffd166"/><rect x="230" y="70" width="60" height="20" fill="#ffd166" opacity="0.8" stroke="#ffd166"/><text x="200" y="60" fill="#ffd166" text-anchor="middle">solar panels</text>
-<rect x="150" y="110" width="100" height="80" fill="#16263a" stroke="#4fc3f7" stroke-width="2"/>
-<rect id="sat-face-x" x="150" y="110" width="100" height="80" fill="#ff8c1a" opacity="0.35" style="display:none"/>
-<text x="200" y="150" fill="#d8e6f5" text-anchor="middle">spacecraft</text>
-<text x="200" y="168" fill="#8fd7ff" text-anchor="middle" id="sat-body-dims">2.5 × 2.5 × 2.0 m</text>
-<line id="sat-flow-line" x1="40" y1="250" x2="320" y2="250" stroke="#4fc3f7" stroke-width="3" marker-end="url(#sat-arrow)"/>
-<text x="40" y="275" fill="#4fc3f7">flow vector u (pressure P)</text>
-</svg>
-<p id="sat-irradiated">Irradiated faces: —</p>
-</div>
-<div class="card"><h3>Methodology note</h3>
-<p>SRP (solar radiation pressure) uses the same form a = P·C<sub>R</sub>·A<sub>eff</sub>/m, with P the photon pressure (~4.5×10<sup>−6</sup> N/m<sup>2</sup> at 1 AU). Solar-wind pressure here is the momentum flux of the proton flow (P in N/m<sup>2</sup>, typically ~1 N/m<sup>2</sup>); it is <em>not</em> photon pressure. Residual-atmosphere drag instead uses a = ½ρv<sup>2</sup>C<sub>D</sub>A/m with density ρ and speed v — a different regime (LEO) and not interchangeable with SRP / solar-wind pressure. C<sub>R</sub> ≈ 1.2–1.5 lumps reflectivity / absorption; A<sub>eff</sub> is the projected, irradiated area only.</p>
-</div>
 </div>
 </section>
 <footer>L1 measurement point -> GSM calculation. Empirical model (IGRF n&lt;=4, Shue/Fairfield), not MHD. GSM: +X Sun, +Y Dusk, +Z North. Drivers from L1 (NOAA SWPC RTSW); boundaries/regimes computed in GSM relative to Earth centre.</footer>
@@ -604,19 +515,12 @@ function renderLargeReference(p){{
   set('large-dst', scene.dst_nt!==undefined?scene.dst_nt:'—');
   set('large-bz', scene.bz_gsm_nt!==undefined?scene.bz_gsm_nt:'—');
 }}
-function updateSatelliteCard(){{ var q=new URLSearchParams({{mass_kg:document.getElementById('sat-mass').value,length_m:document.getElementById('sat-length').value,width_m:document.getElementById('sat-width').value,height_m:document.getElementById('sat-height').value,panel_count:document.getElementById('sat-panel-count').value,panel_area_m2:document.getElementById('sat-panel-area').value,panel_angle_deg:document.getElementById('sat-panel-angle').value,cr:document.getElementById('sat-cr').value,pressure_n_per_m2:document.getElementById('sat-pressure').value,mode:document.getElementById('sat-mode').value,alpha_deg:document.getElementById('sat-alpha').value,beta_deg:document.getElementById('sat-beta').value}}); fetch('/api/satellite-card?'+q).then(function(r){{return r.json();}}).then(function(d){{ if(d.detail){{document.getElementById('sat-note').textContent='Error: '+d.detail; return;}} var set=function(id,v){{var el=document.getElementById(id); if(el) el.textContent=String(v);}}; set('sat-aeff',Number(d.a_eff_m2).toFixed(4)); set('sat-aeff-per-kg',Number(d.a_eff_per_kg_m2_per_kg).toFixed(6)); set('sat-accel',Number(d.acceleration_m_s2).toExponential(4)); set('sat-body-aeff',Number(d.body_a_eff_m2).toFixed(4)); set('sat-panel-aeff',Number(d.panel_a_eff_m2).toFixed(4)); set('sat-flow',d.flow_unit.map(function(x){{return Number(x).toFixed(3);}}).join(', ')); set('sat-note',d.note||''); var irr=(d.faces||[]).filter(function(f){{return f.irradiated;}}).map(function(f){{return f.name+' ('+Number(f.projection_m2).toFixed(3)+' m²)';}}); set('sat-irradiated','Irradiated faces: '+(irr.length?irr.join(', '):'none (random / extremal mode)')); var fx=document.getElementById('sat-face-x'); if(fx) fx.style.display=(d.faces||[]).some(function(f){{return f.irradiated;}}) ? 'block' : 'none'; var bd=document.getElementById('sat-body-dims'); if(bd) bd.textContent=d.length_m+' × '+d.width_m+' × '+d.height_m+' m'; var fl=document.getElementById('sat-face-list'); if(fl) fl.innerHTML=(d.faces||[]).map(function(f){{return '<p class="metric">'+f.name+': '+Number(f.area_m2).toFixed(3)+' m² · proj '+Number(f.projection_m2).toFixed(3)+' m²'+(f.irradiated ? ' · irradiated' : '')+'</p>';}}).join(''); }}); }}
-function applySatellitePreset(){{ var name=document.getElementById('satellite-preset').value; fetch('/api/satellite-card?preset='+encodeURIComponent(name)).then(function(r){{return r.json();}}).then(function(d){{ if(d.detail) return; var set=function(id,v){{var el=document.getElementById(id); if(el) el.value=v;}}; set('sat-mass',d.mass_kg); set('sat-length',d.length_m); set('sat-width',d.width_m); set('sat-height',d.height_m); set('sat-panel-count',d.panel_count); set('sat-panel-area',d.panel_area_m2); set('sat-panel-angle',d.panel_angle_deg); set('sat-cr',d.cr); set('sat-pressure',d.pressure_n_per_m2); set('sat-alpha',d.alpha_deg); set('sat-beta',d.beta_deg); updateSatelliteCard(); }}); }}
 function switchTab(name){{
   document.querySelectorAll('#tab-nav [role="tab"]').forEach(function(b){{ b.setAttribute('aria-selected', String(b.dataset.tab===name)); }});
-  document.querySelectorAll('.tab-panel').forEach(function(pn){{ pn.classList.toggle('active', pn.getAttribute('data-panel')===name); }});
-  if(name==='large'){{ update(idx); resizePlot(); }}
-  if(name==='satellite'){{ updateSatelliteCard(); }}
+  var _c=document.getElementById('tab-cockpit'), _l=document.getElementById('tab-large'), _cu=document.getElementById('tab-custom'); if(_c) _c.classList.toggle('active', name==='cockpit'); if(_l) _l.classList.toggle('active', name==='large'); if(_cu) _cu.classList.toggle('active', name==='custom');
+  if(name==='large'){{ update(idx); resizePlot(); if(window.requestAnimationFrame) requestAnimationFrame(resizePlot); }}
 }}
 document.querySelectorAll('#tab-nav [role="tab"]').forEach(function(b){{ b.addEventListener('click', function(){{ switchTab(b.dataset.tab); }}); }});
-var satPresetEl=document.getElementById('satellite-preset'); if(satPresetEl) satPresetEl.addEventListener('change',applySatellitePreset);
-var satComputeEl=document.getElementById('sat-compute'); if(satComputeEl) satComputeEl.addEventListener('click',updateSatelliteCard);
-['sat-mass','sat-length','sat-width','sat-height','sat-panel-count','sat-panel-area','sat-panel-angle','sat-cr','sat-pressure','sat-alpha','sat-beta','sat-mode'].forEach(function(id){{var el=document.getElementById(id); if(el) el.addEventListener('change',updateSatelliteCard);}});
-updateSatelliteCard();
 var largeOrbitSel=document.getElementById('orbit-selector-large');
 if(largeOrbitSel) largeOrbitSel.addEventListener('change', function(){{ var main=document.getElementById('orbit-selector'); if(main) main.value=largeOrbitSel.value; syncWindowForOrbit(); refetch(currentParams()); }});
 (function initFromSearch(){{const q=new URLSearchParams(location.search); if(!q.has('orbit') && !q.has('tle_preset') && !q.has('window_minutes') && !q.has('window_min') && !q.has('window_hours') && !q.has('scale')) return;
