@@ -384,6 +384,9 @@ async function rebuildFigure(params){{try{{const fr=await fetch('/api/figure?' +
  if(window.__threejsOrbitControls && window.__threejsOrbitControls.dispose){{ try{{ window.__threejsOrbitControls.dispose(); }}catch(e){{}} }}
  if(window.__threejsRenderer){{ try{{ window.__threejsRenderer.dispose(); }}catch(e){{}} }}
  window.__threejsRenderer=null; window.__threejsOrbitControls=null; window.__threejsScene=null; window.__threejsCamera=null; window.__threejsGroups=null;
+   // Dispose alone leaves the old <canvas> in the DOM; remove every canvas
+   // in #scene-wrap so re-running the scripts cannot append a second one.
+   wrap.querySelectorAll('canvas').forEach(function(c){{ c.remove(); }});
  if(f.threejs){{ window.__threejsPayload=f.threejs; }}
  if(f.figure_html){{   // innerHTML-inserted script elements never execute; replace the fragment,
    // then re-append every script via appendChild (which executes them in
@@ -435,7 +438,9 @@ document.getElementById('scale-switch').addEventListener('change',async e=>{{con
  // All scales: widen base to orbit extent +45 (never shrink) so L1 +235 is never clipped
  if(orb.length){{ const xs=orb.map(p=>p.gsm_re[0]), ys=orb.map(p=>p.gsm_re[1]).concat(orb.map(p=>p.gsm_re[2])); if(Math.min(...xs)<rng[0][0]) rng[0][0]=Math.min(...xs)-45; if(Math.max(...xs)>rng[0][1]) rng[0][1]=Math.max(...xs)+45; if(Math.min(...ys)<rng[1][0]) rng[1][0]=Math.min(...ys)-45; if(Math.max(...ys)>rng[1][1]) rng[1][1]=Math.max(...ys)+45; }}
  if(window.setThreejsRange) setThreejsRange(rng[0], rng[1]);}});
-function resizePlot(){{ const c=document.getElementById('threejs-canvas'); if(c&&window.__threejsRenderer) window.__threejsRenderer.setSize(document.getElementById('threejs-wrap').clientWidth, document.getElementById('threejs-wrap').clientHeight); }} window.addEventListener('resize',resizePlot); window.addEventListener('orientationchange',resizePlot); const layersDetails=document.getElementById('layers-details'); if(layersDetails && window.matchMedia('(min-width: 901px)').matches) layersDetails.open=true;
+function resizePlot(){{ // Single renderer only: resize the live renderer in place, never re-init. Update camera aspect so crossing @media (max-width: 900px) does not leave a stale second view.
+   const wrap=document.getElementById('threejs-wrap'); if(wrap && window.__threejsRenderer){{ const w=wrap.clientWidth||0, h=wrap.clientHeight||0; if(w && h){{ window.__threejsRenderer.setSize(w,h); if(window.__threejsCamera){{ window.__threejsCamera.aspect=w/h; window.__threejsCamera.updateProjectionMatrix(); }} }} }}
+   const swrap=document.getElementById('slice3d-wrap'); if(swrap && window.__threejsSliceRenderer){{ const w2=swrap.clientWidth||0, h2=swrap.clientHeight||0; if(w2 && h2) window.__threejsSliceRenderer.setSize(w2,h2); }} }} window.addEventListener('resize',resizePlot); window.addEventListener('orientationchange',resizePlot); if(window.matchMedia) try{{ window.matchMedia('(max-width: 900px)').addEventListener('change',resizePlot); }}catch(e){{}} const layersDetails=document.getElementById('layers-details'); if(layersDetails && window.matchMedia('(min-width: 901px)').matches) layersDetails.open=true;
 window.__layerState={{}}; document.querySelectorAll('[data-layer]').forEach(cb=>{{ window.__layerState[cb.dataset.layer]=cb.checked; }}); if(window.__applyThreejsLayers) __applyThreejsLayers();
 update(idx);
 (function initFromSearch(){{const q=new URLSearchParams(location.search); if(!q.has('orbit') && !q.has('tle_preset') && !q.has('window_minutes') && !q.has('window_min') && !q.has('window_hours') && !q.has('scale')) return;
