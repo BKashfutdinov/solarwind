@@ -254,7 +254,7 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 </header>
 <span id="status" role="status" aria-live="polite"></span><div id="legend-row" aria-label="Legend"><span><span style="color:#ff8c1a">■</span> Magnetopause (orange)</span><span><span style="color:#2fd67e">■</span> Bow shock / open field lines (green, dashed)</span><span><span style="color:#ffd166">■</span> Radiation belts (yellow, dashed)</span><span><span style="color:#4fc3f7">■</span> Magnetosheath / solar wind</span></div>
 <main>
-<div id="scene-wrap"><button id="reset-3d-view" type="button" title="Reset 3D view" style="position:absolute;top:8px;left:8px;z-index:10">Reset 3D view</button>{fig_html}</div>
+<div id="scene-wrap">{fig_html}</div>
 <aside id="panel">
 <h3>REGIME</h3><div id="regime">{html.escape(str(now_p.get("regime", "—")))}</div>
 <h3>MLT</h3><div id="mlt">{_initial_mlt}</div>
@@ -304,8 +304,6 @@ async function rebuildSlice(mode){{ if(mode==='3d'){{ document.getElementById('s
  inner.style.cssText='width:100%;height:100%;min-height:300px;position:relative'; wrap.appendChild(inner);
  var rb=document.createElement('button'); rb.id='reset-slice-view'; rb.type='button'; rb.title='Reset view';
  rb.style.cssText='position:absolute;top:8px;right:8px;z-index:10'; rb.textContent='Reset view'; inner.appendChild(rb);
- var rb2=document.createElement('button'); rb2.id='reset-2d-view'; rb2.type='button'; rb2.title='Reset view';
- rb2.style.cssText='position:absolute;top:8px;right:110px;z-index:10'; rb2.textContent='Reset'; inner.appendChild(rb2);
  var scr=document.createElement('script'); scr.type='application/json'; scr.id='slice3d-data'; scr.textContent=JSON.stringify(d.threejs); wrap.appendChild(scr);
  var src=document.createElement('script'); src.src='/static/three.min.js';
  src.onload=function(){{ var s=document.createElement('script'); s.textContent=window.__threejsSliceScript||''; wrap.appendChild(s); if(window.threejsSliceUpdateNow) threejsSliceUpdateNow(idx); }};
@@ -355,7 +353,7 @@ document.getElementById('plane-selector').addEventListener('change',e=>setPlane(
 renderOrbitPoints2D(); bindOrbitPoints2D();
 function bindThreejsOrbit(){{ /* Three.js raycast picking is bound inside build_threejs_html */ }}
 bindThreejsOrbit();
-(function(){{ var b3=document.getElementById('reset-3d-view'); if(b3 && !b3.dataset.bound){{ b3.dataset.bound='1'; b3.addEventListener('click', function(){{ if(window.resetThreejsView) window.resetThreejsView(); else if(window.threejsResetView) window.threejsResetView(); }}); }} var b2=document.getElementById('reset-2d-view'), b2b=document.getElementById('reset-slice-view'); function _rs(){{ if(window.resetSliceView) window.resetSliceView(); else if(window.threejsResetSliceView) window.threejsResetSliceView(); }} if(b2 && !b2.dataset.bound){{ b2.dataset.bound='1'; b2.addEventListener('click', _rs); }} if(b2b && !b2b.dataset.bound){{ b2b.dataset.bound='1'; b2b.addEventListener('click', _rs); }} }})();
+(function(){{ var b2b=document.getElementById('reset-slice-view'); function _rs(){{ if(window.resetSliceView) window.resetSliceView(); else if(window.threejsResetSliceView) window.threejsResetSliceView(); }} if(b2b && !b2b.dataset.bound){{ b2b.dataset.bound='1'; b2b.addEventListener('click', _rs); }} }})();
 document.getElementById('view-l1').addEventListener('click',()=>setLocalView('l1'));
 document.getElementById('view-local').addEventListener('click',()=>setLocalView('local'));
 let playing=false;

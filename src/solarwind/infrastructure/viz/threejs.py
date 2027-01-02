@@ -603,7 +603,6 @@ THREEJS_SLICE_SCRIPT = r"""
   renderer.domElement.addEventListener('pointerup', function(e){ window.__sliceLastDragMoved=_drag?_drag.moved:0; _drag=null; });
   renderer.domElement.addEventListener('pointerleave', function(){ _drag=null; });
   var _rbtn=document.getElementById('reset-slice-view'); if(_rbtn && ! _rbtn.dataset.bound){ _rbtn.dataset.bound='1'; _rbtn.addEventListener('click', _sliceResetView); }
-  var _rbtn2=document.getElementById('reset-2d-view'); if(_rbtn2 && !_rbtn2.dataset.bound){ _rbtn2.dataset.bound='1'; _rbtn2.addEventListener('click', _sliceResetView); }
   window.__slicePanZoom = { getView:function(){return _sliceView;}, reset:_sliceResetView, setView:function(v){ _sliceView.left=v.left; _sliceView.right=v.right; _sliceView.top=v.top; _sliceView.bottom=v.bottom; _applySliceView(); } };
 
   function colorOf(c){ try{ return new THREE.Color(c); }catch(e){ return new THREE.Color(0xffffff); } }
@@ -722,7 +721,6 @@ def build_threejs_slice_html(plane="xz", data=None, orbit=None, libration_point_
            f'<text x="898" y="358" fill="#8fd7ff" font-size="12" text-anchor="end">{ax["vert_label"]}</text></svg>')
     return ('<div id="slice3d-wrap" class="slice3d-wrap" style="width:100%;height:100%;min-height:300px;position:relative">'
             '<button id="reset-slice-view" type="button" title="Reset view" style="position:absolute;top:8px;right:8px;z-index:10">Reset view</button>'
-            '<button id="reset-2d-view" type="button" title="Reset view" style="position:absolute;top:8px;right:110px;z-index:10">Reset</button>'
             + svg +
             f'<script type="application/json" id="slice3d-data">{json.dumps(payload)}</script>'
             f'<script>{LOCAL_THREE_JS}</script>'
