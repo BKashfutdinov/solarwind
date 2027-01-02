@@ -140,19 +140,54 @@ def cross_section(plane: str = Query("xz"),
                   p_dyn: float | None = Query(None),
                   bz_nt: float | None = Query(None),
                   n_lines: int = Query(8, ge=1, le=32),
-                  orbit: str | None = Query(None)):
+                  orbit: str | None = Query(None),
+                  tle_preset: str | None = Query(None),
+                  window_minutes: int | None = Query(None),
+                  window_min: int | None = Query(None),
+                  window_hours: int | None = Query(None),
+                  orbit_kind: str | None = Query(None)):
     if plane not in ("xz", "xy", "yz"):
         raise HTTPException(status_code=422, detail="plane must be one of 'xz', 'xy', 'yz'")
     try:
+        # A preset id (e.g. orbit=iss / orbit=l1_halo) is not JSON: resolve it
+        # through the same scene builder /api/scene uses, so the slice gets
+        # real orbit points (and hence orbit_projection) for every preset and
+        # every supported window. A JSON orbit list keeps the legacy meaning.
+        preset = None
+        if orbit in ORBIT_PRESETS:
+            preset = orbit
+        elif tle_preset in ORBIT_PRESETS:
+            preset = tle_preset
         orbit_list = None
-        if orbit:
-            try: orbit_list = json.loads(orbit)
-            except Exception: orbit_list = None
+        if preset is not None:
+            serialized = _build_serialized_scene(
+                n_lines, tle_preset=preset, orbit=preset,
+                window_minutes=window_minutes, window_min=window_min,
+                window_hours=window_hours, orbit_kind=orbit_kind)
+            orbit_list = serialized.get("orbit", [])
+        elif orbit:
+            try:
+                parsed = json.loads(orbit)
+                if isinstance(parsed, list):
+                    orbit_list = parsed
+                elif orbit not in ORBIT_PRESETS:
+                    raise HTTPException(status_code=422, detail=f"unknown orbit preset {orbit!r}; choices: {sorted(ORBIT_PRESETS)}")
+            except json.JSONDecodeError:
+                if orbit not in ORBIT_PRESETS:
+                    raise HTTPException(status_code=422, detail=f"unknown orbit preset {orbit!r}; choices: {sorted(ORBIT_PRESETS)}")
         if p_dyn is None and bz_nt is None:
             data = build_cross_section(plane, drivers=fetch_drivers(), n_lines=n_lines)
         else:
             data = build_cross_section(plane, p_dyn=p_dyn, bz_nt=bz_nt, n_lines=n_lines)
-        return {**data, "threejs": build_threejs_slice(plane, data=data, orbit=orbit_list)}
+        threejs = build_threejs_slice(
+            plane, data=data, orbit=orbit_list,
+            libration_point_gsm=(serialized.get("libration_point_gsm") if preset is not None else None),
+            reference_orbits=(serialized.get("reference_orbits") if preset is not None else None))
+        result = {**data, "threejs": threejs}
+        if preset is not None:
+            result["orbit"] = orbit_list
+            result["tle_preset"] = preset
+        return result
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
