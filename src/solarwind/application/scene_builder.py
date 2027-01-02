@@ -235,6 +235,17 @@ def reference_orbits(now=None, r_mp=None, drivers=None):
         {"id":"l1","label":"L1 ~235 R_E","kind":"reference","radius_re":235.0,"points":ring(235.0)},
     )
 
+def _custom_orbit_track(oid, now, window_min, step_min, drivers, r_mp):
+    from solarwind.application.custom_orbits import get_custom_orbit, kepler_track
+    spec = get_custom_orbit(oid)
+    if spec["kind"] == "tle":
+        return orbit_track(tle=spec["tle"], now=now, window_min=window_min, step_min=step_min, drivers=drivers)
+    out = []
+    for t, gsm, vel, regime in kepler_track(spec, now=now, window_min=window_min, step_min=step_min, r_mp=r_mp):
+        r = math.sqrt(sum(v*v for v in gsm))
+        out.append(_annotate_env(OrbitPointView(time=t, gsm_re=gsm, mlt=mlt_from_gsm(gsm[0], gsm[1]), regime=regime, r_mp=r_mp, r_re=r, alt_re=r-1.0, velocity_gsm_kms=vel), drivers, r_mp))
+    return out
+
 def build_scene(drivers=None, tle=DEFAULT_TLE, drivers_provider: DriversProvider | None = None, **kw):
     if drivers is None:
         if drivers_provider is None:
@@ -247,8 +258,11 @@ def build_scene(drivers=None, tle=DEFAULT_TLE, drivers_provider: DriversProvider
     orbit_name = kw.get("orbit", kw.get("tle_preset", kw.get("orbit_preset", "vanguard")))
     if "orbit" in kw and "tle_preset" in kw and kw["orbit"] != kw["tle_preset"]:
         raise ValueError(f"orbit and tle_preset disagree: {kw['orbit']!r} vs {kw['tle_preset']!r}")
-    preset = orbit_preset(orbit_name)
-    orbit_kind = preset["kind"]
+    if isinstance(orbit_name, str) and orbit_name.startswith("custom:"):
+        from solarwind.application.custom_orbits import custom_preset, get_custom_orbit
+        _spec = get_custom_orbit(orbit_name); preset = custom_preset(orbit_name); orbit_kind = _spec["kind"]
+    else:
+        preset = orbit_preset(orbit_name); orbit_kind = preset["kind"]
     window_min = kw.get("window_min", kw.get("window_minutes", preset["windows_min"][0]))
     # Lunar: window_min may be minutes (1440/4320/7200) or window_hours kw.
     if orbit_kind in LONG_KINDS:
@@ -271,7 +285,7 @@ def build_scene(drivers=None, tle=DEFAULT_TLE, drivers_provider: DriversProvider
             raise ValueError(f"window_min must be one of {preset['windows_min']}, got {window_min!r}")
         if isinstance(tle, str) and tle in TLE_PRESETS and "tle_preset" not in kw:
             tle = TLE_PRESETS[tle]
-        if orbit_kind == "tle" and ("tle_preset" in kw or "orbit" in kw or "orbit_preset" in kw):
+        if orbit_kind == "tle" and ("tle_preset" in kw or "orbit" in kw or "orbit_preset" in kw) and not (isinstance(orbit_name, str) and orbit_name.startswith("custom:")):
             tle = tle_for_preset(orbit_name)
         step_min = kw.get("step_min", step_for_window(window_min, orbit_name))
     p_dyn = dynamic_pressure_npa(drivers.n_cm3, drivers.v_kms)
@@ -298,8 +312,8 @@ def build_scene(drivers=None, tle=DEFAULT_TLE, drivers_provider: DriversProvider
         window_min=window_min, step_min=step_min,
         tle_preset=orbit_name, orbit_kind=orbit_kind,
         supported_windows_min=preset["windows_min"],
-        ephemeris_label=EPHEMERIS_LABELS[orbit_name],
-        suggested_window_minutes=suggested_window_minutes(orbit_name, orbit_kind),
+        ephemeris_label=EPHEMERIS_LABELS.get(orbit_name, preset.get("ephemeris_label", orbit_name)),
+        suggested_window_minutes=(preset["windows_min"][0] if isinstance(orbit_name, str) and orbit_name.startswith("custom:") else suggested_window_minutes(orbit_name, orbit_kind)),
         scene_range_re=preset.get("scene_range_re", 25.0),
         x_range_re=tuple(preset.get("x_range_re", (-25, 25))),
         yz_range_re=tuple(preset.get("yz_range_re", (-25, 25))),
@@ -308,11 +322,11 @@ def build_scene(drivers=None, tle=DEFAULT_TLE, drivers_provider: DriversProvider
         reference_orbits=reference_orbits(now=now, r_mp=r_mp, drivers=drivers),
         show_all_orbits=bool(kw.get("show_all_orbits", False)),
         scale=kw.get("scale", "auto"),
-        schematic=orbit_kind in ("libration_transfer", "halo", "lunar_transfer", "l1_transfer", "l1_halo", "l2_halo", "eml1_halo"),
+        schematic=orbit_kind in ("libration_transfer", "halo", "lunar_transfer", "l1_transfer", "l1_halo", "l2_halo", "eml1_halo") or (isinstance(orbit_name, str) and orbit_name.startswith("custom:") and orbit_kind == "kepler"),
         libration_point_gsm=(libration_marker if orbit_kind in ("libration_transfer", "halo", "l1_transfer", "l1_halo", "l2_halo", "eml1_halo") else None),
         is_schematic_trajectory=orbit_kind in ("libration_transfer", "halo", "l1_transfer", "l1_halo", "l2_halo", "eml1_halo"),
-        orbit=tuple(orbit if orbit_kind in LONG_KINDS else orbit_track(tle=tle, now=now, window_min=window_min,
-                             step_min=step_min,
-                             drivers=drivers)),
+        orbit=tuple(orbit if orbit_kind in LONG_KINDS else (
+            _custom_orbit_track(orbit_name, now, window_min, step_min, drivers, r_mp) if isinstance(orbit_name, str) and orbit_name.startswith("custom:")
+            else orbit_track(tle=tle, now=now, window_min=window_min, step_min=step_min, drivers=drivers))),
     )
 
