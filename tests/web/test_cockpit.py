@@ -186,3 +186,34 @@ def test_threejs_now_and_velocity_payload():
     assert sl["now_index"] == 0
     assert any(o["name"] == "velocity_2d" for o in sl["objects"])
     assert any(o["name"] == "NOW_2d" for o in sl["objects"])
+
+def test_tab2_large_screen_three_planes_and_reference(client, monkeypatch):
+    monkeypatch.setattr(web, "build_scene", lambda *a, **k: {
+        "timestamp_utc": "2026-01-01T00:00:00+00:00", "live": True, "r_mp_re": 10.0,
+        "p_dyn_npa": 1.0, "bz_gsm_nt": 0.0, "dst_nt": 0.0, "tle_preset": "vanguard",
+        "window_min": 30, "drivers": {"n_cm3": 5.0, "v_kms": 400.0, "bx": 0.0, "by": 0.0, "bz": 0.0},
+        "field_lines": [], "field_line_meta": [],
+        "orbit": [{"time": "2026-01-01T00:00:00+00:00", "gsm_re": [1, 0, 0], "mlt": 12.0, "regime": "magnetosphere", "velocity_gsm_kms": [1, 0, 0]}],
+        "slice_xz": {"magnetopause": {"x": [10], "z": [0]}, "bow_shock": {"x": [13], "z": [0]}, "earth": {"x": [1], "z": [0]}},
+        "slice_xy": {"magnetopause": {"x": [10], "y": [0]}, "bow_shock": {"x": [13], "y": [0]}, "earth": {"x": [1], "y": [0]}},
+        "slice_yz": {"magnetopause": {"y": [10], "z": [0]}, "bow_shock": {"y": [13], "z": [0]}, "earth": {"y": [1], "z": [0]}}})
+    r = client.get("/")
+    assert r.status_code == 200
+    # Tab navigation: Tab 1 cockpit + Tab 2 large screen
+    assert 'id="tab-nav"' in r.text and 'id="tab-cockpit"' in r.text and 'id="tab-large"' in r.text
+    assert "Tab 1" in r.text and "Tab 2" in r.text and "switchTab" in r.text
+    # Three planes, each reusing the existing slice renderer with distinct instance ids
+    for plane in ("xz", "xy", "yz"):
+        assert f'id="large-slice-{plane}"' in r.text
+        assert f'id="slice3d-wrap-large_{plane}"' in r.text
+        assert f'id="slice3d-data-large_{plane}"' in r.text
+        assert f"threejsSliceUpdateNow_large_{plane}" in r.text
+        assert f"threejsSetSliceLayer_large_{plane}" in r.text
+    assert r.text.count('id="slice3d-wrap"') == 1  # Tab 1 slice untouched
+    # Fourth panel: orbit selector + reference info
+    assert 'id="large-reference"' in r.text and 'id="orbit-selector-large"' in r.text
+    for needle in ["Regime", "MLT", "GSM", "Velocity", "Local", "Ephemeris", "Window", "Scale", "Dst", "Drivers", "large-scale-bar"]:
+        assert needle in r.text
+    # Shared state: one update() drives all planes and the reference panel
+    assert "renderLargeReference" in r.text
+    assert r.text.count('threejsSliceUpdateNow_large_') >= 3

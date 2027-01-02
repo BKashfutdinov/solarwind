@@ -710,7 +710,7 @@ THREEJS_SLICE_SCRIPT = r"""
 })();
 """
 
-def build_threejs_slice_html(plane="xz", data=None, orbit=None, libration_point_gsm=None, **kw):
+def build_threejs_slice_html(plane="xz", data=None, orbit=None, libration_point_gsm=None, instance="", **kw):
     payload = build_threejs_slice(plane, data=data, orbit=orbit, libration_point_gsm=libration_point_gsm, **kw)
     # DOM fallback labels/zone fills so axis labels and zone colours are present
     # in the HTML (the WebGL sprites render the same labels at runtime).
@@ -734,9 +734,39 @@ def build_threejs_slice_html(plane="xz", data=None, orbit=None, libration_point_
            f'<text x="898" y="14" fill="#8fd7ff" font-size="12" text-anchor="end">{ax["horiz_label"]}</text>'
            f'<text x="2" y="358" fill="#8fd7ff" font-size="12">{ax["vert_label"]}</text>'
            f'<text x="898" y="358" fill="#8fd7ff" font-size="12" text-anchor="end">{ax["vert_label"]}</text></svg>')
-    return ('<div id="slice3d-wrap" class="slice3d-wrap" style="width:100%;height:100%;min-height:300px;position:relative">'
-            '<button id="reset-slice-view" type="button" title="Reset view" style="position:absolute;top:8px;right:8px;z-index:10">Reset view</button>'
+    script = THREEJS_SLICE_SCRIPT
+    if instance:
+        # Instance-scoped DOM ids / globals so several planes can render at
+        # once (Tab 2 large screen) without clobbering the single Tab-1 slice.
+        for a, b in [("__threejsSliceScript", "__threejsSliceScript_" + instance),
+                      ("__threejsSliceRenderer", "__threejsSliceRenderer_" + instance),
+                      ("__threejsSlicePayload", "__threejsSlicePayload_" + instance),
+                      ("__threejsSliceScene", "__threejsSliceScene_" + instance),
+                      ("__threejsSliceCamera", "__threejsSliceCamera_" + instance),
+                      ("__threejsSliceGroups", "__threejsSliceGroups_" + instance),
+                      ("__threejsSliceGeneration", "__threejsSliceGeneration_" + instance),
+                      ("__threejsSliceView", "__threejsSliceView_" + instance),
+                      ("__threejsSliceControls", "__threejsSliceControls_" + instance),
+                      ("threejsSliceUpdateNow", "threejsSliceUpdateNow_" + instance),
+                      ("threejsSetSliceLayer", "threejsSetSliceLayer_" + instance),
+                      ("rebuildThreejsSlice", "rebuildThreejsSlice_" + instance),
+                      ("setSlicePlane", "setSlicePlane_" + instance),
+                      ("resetSlice", "resetSlice_" + instance),
+                      ("reset2dView", "reset2dView_" + instance),
+                      ("resetSliceView", "resetSliceView_" + instance),
+                      ("threejsResetSliceView", "threejsResetSliceView_" + instance),
+                      ("__sliceLastDragMoved", "__sliceLastDragMoved_" + instance),
+                      ("__slicePanZoom", "__slicePanZoom_" + instance),
+                      ("'slice3d-wrap'", f"'slice3d-wrap-{instance}'"),
+                      ("'slice3d-data'", f"'slice3d-data-{instance}'"),
+                      ("'slice3d-canvas'", f"'slice3d-canvas-{instance}'"),
+                      ("'reset-slice-view'", f"'reset-slice-view-{instance}'"),
+                      ("'reset-slice-view'", f"'reset-slice-view-{instance}'")]:
+            script = script.replace(a, b)
+    _suffix = f"-{instance}" if instance else ""
+    return (f'<div id="slice3d-wrap{_suffix}" class="slice3d-wrap" style="width:100%;height:100%;min-height:300px;position:relative">'
+            f'<button id="reset-slice-view{_suffix}" type="button" title="Reset view" style="position:absolute;top:8px;right:8px;z-index:10">Reset view</button>'
             + svg +
-            f'<script type="application/json" id="slice3d-data">{json.dumps(payload)}</script>'
+            f'<script type="application/json" id="slice3d-data-{instance}">{json.dumps(payload)}</script>'
             f'<script>{LOCAL_THREE_JS}</script>'
-            f'<script>{THREEJS_SLICE_SCRIPT}</script></div>')
+            f'<script>{script}</script></div>')
