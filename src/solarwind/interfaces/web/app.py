@@ -239,7 +239,7 @@ def _cockpit_html(scene):
     return f"""<!DOCTYPE html>
 <html><head><meta charset="utf-8"><meta name='viewport' content='width=device-width, initial-scale=1, viewport-fit=cover'><title>Telemetry Cockpit</title>
 <style>
-html,body{{height:100vh;margin:0;overflow:hidden;overflow-x:hidden}}
+html,body{{height:100vh;height:100dvh;margin:0;overflow:hidden;overflow-x:hidden}}body{{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}}#panel-cockpit.active{{display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden}}
 body{{background:#05070d;color:#d8e6f5;font-family:monospace}}
 header{{display:flex;gap:12px;align-items:center;padding:5px 12px;border-bottom:1px solid #223;background:#0a1220;font-size:13px}}
 .header-row-1,.header-row-2,.header-row-3{{display:flex;gap:12px;align-items:center}}
@@ -247,14 +247,14 @@ header{{display:flex;gap:12px;align-items:center;padding:5px 12px;border-bottom:
 .metric{{white-space:nowrap}} .metric b{{color:#8fd7ff}} #local-block.highlight,#local-panel.highlight{{outline:2px solid #ff8c1a;background:#2a1a00}} #local-block{{display:flex;gap:10px;align-items:center;padding:4px 12px;border-bottom:1px solid #223;background:#0a1220;font-size:13px;flex-wrap:wrap}}
 button{{background:#16263a;color:#d8e6f5;border:1px solid #335;padding:4px 8px;cursor:pointer;font-size:12px}}
 #legend-row{{display:flex;gap:16px;align-items:center;padding:4px 12px;border-bottom:1px solid #223;background:#0a1220;font-size:12px;white-space:nowrap;overflow:hidden}}
-main{{display:flex;gap:10px;padding:8px 10px;height:64vh}}
-#panel{{display:flex;flex-direction:column;gap:4px}}
-#scene-wrap{{flex:0 0 58%;min-height:0}}
-#panel{{flex:0 0 42%;border:1px solid #223;background:#0a1220;padding:8px;overflow:auto}}
+main{{display:flex;gap:10px;padding:8px 10px;flex:1;min-height:0;height:auto}}
+#panel{{display:flex;flex-direction:column;gap:4px;flex:1 1 42%;min-height:0;min-width:0}}
+#scene-wrap{{flex:1 1 58%;min-height:0;min-width:0}}
+#panel{{border:1px solid #223;background:#0a1220;padding:8px;overflow:auto}}
 #panel h3{{margin:5px 0}} label{{display:block;margin:3px 0;font-size:13px}} #regime,#mlt,#alt,#tle-hint{{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}} #regime,#mlt,#alt{{white-space:nowrap}} #alt{{white-space:nowrap}}
-#slice-wrap{{border-top:1px solid #223;padding:4px 0}} #slice-note{{font-size:12px;line-height:1.4;max-width:100%;overflow-wrap:break-word;white-space:normal}}
+#slice-wrap{{border-top:1px solid #223;padding:4px 0;flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}} #slice-note{{font-size:12px;line-height:1.4;max-width:100%;overflow-wrap:break-word;white-space:normal}}
 #slice-wrap .slice-head{{display:flex;gap:8px;align-items:center;font-size:13px;margin:4px 0}}
-#slice2d{{width:100%;height:34vh;background:#05070d;border:1px solid #223;position:relative}} #slice2d .slice3d-wrap{{height:100%}}
+#slice2d{{width:100%;flex:1;min-height:0;background:#05070d;border:1px solid #223;position:relative;overflow:hidden}} #slice2d .slice3d-wrap{{height:100%}}
 #timeline{{display:flex;gap:10px;align-items:center;padding:6px 12px;border-top:1px solid #223;font-size:13px;flex-wrap:wrap;position:static}} #current-time-regime{{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;font-size:12px}} body{{padding-bottom:calc(12px + env(safe-area-inset-bottom, 0px))}}
 #timeline input[type=range]{{flex:1}}
 footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9ab;font-size:12px}}
@@ -264,17 +264,17 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
   .header-row-1{{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}}
   .header-row-2{{display:flex;flex-wrap:nowrap;gap:8px;overflow-x:auto;overflow-y:hidden;white-space:nowrap}}
   .header-row-3{{display:flex;flex-wrap:wrap;gap:8px;align-items:center}}
-  main{{flex-direction:column;height:auto;padding:8px}}
+  #panel-cockpit.active{{display:flex;flex-direction:column;height:auto;flex:none;overflow:visible}} main{{flex-direction:column;height:auto;padding:8px}}
   #scene-wrap{{flex:none;height:52dvh;min-height:320px;max-height:460px;width:100%}}
   #panel{{flex:none;width:100%;max-height:none;overflow:visible}}
   #panel label{{display:inline-block;margin:3px 8px 3px 0}}
-  #slice2d{{height:auto;min-height:320px;max-height:460px}}
+  #slice2d{{flex:none;height:auto;min-height:320px;max-height:460px}}
   #timeline{{flex-wrap:wrap}}
 }}
 #tab-nav{{display:flex;gap:8px;padding:6px 12px;border-bottom:1px solid #223;background:#0a1220}}
 #tab-nav button[aria-selected="true"]{{background:#ff8c1a;color:#05070d;font-weight:bold}}
 .tab-panel{{display:none}} .tab-panel.active{{display:block}}
-#tab-large.active{{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:10px;padding:8px 10px;height:calc(100vh - 240px);min-height:560px;overflow:hidden}}
+#panel-large.active{{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:10px;padding:8px 10px;flex:1;min-height:0;overflow:hidden}}
 .large-plane{{border:1px solid #223;background:#05070d;padding:8px;min-height:0;overflow:hidden;display:flex;flex-direction:column}}
 .large-plane h3{{margin:4px 0;font-size:14px}}
 .large-slice{{flex:1;min-height:0;position:relative}}
@@ -282,15 +282,33 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 #large-reference{{border:1px solid #223;background:#0a1220;padding:8px;overflow:auto}}
 #large-reference h3{{margin:5px 0}}
 #large-reference .ref-row{{font-size:13px;margin:3px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
-@media (max-width: 900px) {{#tab-large.active{{grid-template-columns:1fr;grid-template-rows:auto auto auto auto;height:auto;min-height:0}}}}
-#tab-satellite.active{{display:block;padding:8px 10px;overflow:auto}}
+@media (max-width: 900px) {{#panel-large.active{{grid-template-columns:1fr;grid-template-rows:auto auto auto auto;height:auto;min-height:0}}}}
+#panel-satellite.active{{display:block;padding:8px 10px;flex:1;min-height:0;overflow:auto}}
 #satellite-grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}}
 #satellite-grid .card{{border:1px solid #223;background:#0a1220;padding:8px}}
 #satellite-grid input,#satellite-grid select{{width:100%;box-sizing:border-box;background:#05070d;color:#d8e6f5;border:1px solid #335;padding:4px}}
 #satellite-grid label{{display:block;margin:4px 0;font-size:13px}}
 #satellite-scheme{{width:100%;height:auto;display:block;background:#05070d;border:1px solid #223}}
 #satellite-results .metric{{display:block;margin:4px 0}}
-@media (max-width: 900px) {{#tab-satellite.active{{height:auto;overflow:auto}}}}
+@media (max-width: 900px) {{#panel-satellite.active{{height:auto;overflow:auto}}}}
+@media (min-width: 1280px) and (max-width: 2559px) {{
+  header{{font-size:14px;padding:6px 14px}} .header-row-1,.header-row-2,.header-row-3{{gap:14px}}
+  #legend-row{{font-size:13px;padding:5px 14px}} main{{gap:12px;padding:10px 12px}}
+  #panel{{padding:10px;font-size:14px}} #slice-note{{font-size:13px}} #timeline{{font-size:14px}}
+  #threejs-wrap,#slice3d-wrap{{min-height:0}} #panel-large.active{{gap:12px;padding:10px 12px}} .large-plane{{padding:10px}}
+}}
+@media (min-width: 2560px) {{
+  html{{font-size:125%}} header{{font-size:16px;padding:8px 20px}} .header-row-1,.header-row-2,.header-row-3{{gap:20px}}
+  #local-block{{font-size:15px;padding:6px 20px}} #legend-row{{font-size:15px;padding:6px 20px}}
+  #tab-nav{{padding:8px 20px}} #tab-nav button{{font-size:14px;padding:6px 12px}}
+  main{{gap:16px;padding:12px 16px}} #panel{{padding:14px;font-size:16px}} #slice-note{{font-size:14px}}
+  #timeline{{font-size:16px;padding:8px 20px}} footer{{font-size:14px;padding:16px 20px calc(16px + env(safe-area-inset-bottom, 0px))}}
+  #threejs-wrap,#slice3d-wrap{{min-height:0}}
+  #panel-large.active{{gap:16px;padding:12px 16px}} .large-plane{{padding:14px}} .large-plane h3{{font-size:18px}}
+  #large-reference{{padding:14px}} #large-reference .ref-row{{font-size:15px}}
+  #satellite-grid{{grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:14px}} #satellite-grid .card{{padding:12px}}
+}}
+
 </style></head><body>
 <header title="L1 measurement point -> GSM calculation>
 <div class="header-row-1"><span class="badge {badge_cls_esc}" id="badge">{badge_esc}</span>
@@ -316,7 +334,7 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 </nav>
 </header>
 <span id="status" role="status" aria-live="polite"></span><div id="legend-row" aria-label="Legend"><span><span style="color:#ff8c1a">■</span> Magnetopause (orange)</span><span><span style="color:#2fd67e">■</span> Bow shock / open field lines (green, dashed)</span><span><span style="color:#ffd166">■</span> Radiation belts (yellow, dashed)</span><span><span style="color:#4fc3f7">■</span> Magnetosheath / solar wind</span></div>
-<div id="tab-cockpit" data-panel="cockpit" class="tab-panel active" role="tabpanel">
+<div id="panel-cockpit" data-panel="cockpit" class="tab-panel active" role="tabpanel">
 <main>
 <div id="scene-wrap">{fig_html}</div>
 <aside id="panel">
@@ -353,7 +371,7 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 <div id="velocity-vector" class="compact-time">velocity vector</div>
 </div>
 
-<section id="tab-large" data-panel="large" class="tab-panel" role="tabpanel" aria-label="Large screen">
+<section id="panel-large" data-panel="large" class="tab-panel" role="tabpanel" aria-label="Large screen">
 <div class="large-plane"><h3>X-Z plane</h3><div class="large-slice" id="large-slice-xz">{large_xz_html}</div></div>
 <div class="large-plane"><h3>X-Y plane</h3><div class="large-slice" id="large-slice-xy">{large_xy_html}</div></div>
 <div class="large-plane"><h3>Y-Z plane</h3><div class="large-slice" id="large-slice-yz">{large_yz_html}</div></div>
@@ -373,7 +391,7 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 <p class="ref-row">GSM: +X Sun, +Y Dusk, +Z North · Earth centre origin · Empirical model (not MHD).</p>
 </div>
 </section>
-<section id="tab-satellite" data-panel="satellite" class="tab-panel" role="tabpanel" aria-label="Satellite card">
+<section id="panel-satellite" data-panel="satellite" class="tab-panel" role="tabpanel" aria-label="Satellite card">
 <div id="satellite-grid">
 <div class="card"><h3>Spacecraft — editable inputs</h3>
 <p><label>Preset <select id="satellite-preset" aria-label="Satellite preset">{sat_preset_options}</select></label></p>
