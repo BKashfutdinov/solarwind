@@ -72,3 +72,24 @@ def test_plasma_sheet_reads_as_tail_to_minus_x(client, monkeypatch):
     # explicit tail direction: arrow from -8 to -20 and label
     assert 'tail toward -X' in r.text and 'id="tail-arrow"' in r.text
     assert r.text.count('tail toward -X') >= 2  # xz and xy planes
+
+
+def test_single_threejs_canvas_no_duplicate_renderer(client, monkeypatch):
+    monkeypatch.setattr(web, "build_scene", lambda *a, **k: {
+        "timestamp_utc": "2026-01-01T00:00:00+00:00", "live": True, "r_mp_re": 10.0,
+        "p_dyn_npa": 1.0, "bz_gsm_nt": 0.0, "dst_nt": 0.0, "tle_preset": "vanguard",
+        "window_min": 30, "drivers": {}, "field_lines": [], "field_line_meta": [],
+        "orbit": [{"time": "2026-01-01T00:00:00+00:00", "gsm_re": [1, 0, 0], "mlt": 12.0, "regime": "magnetosphere", "velocity_gsm_kms": [1, 0, 0]}],
+        "slice_xz": {"magnetopause": {"x": [10], "z": [0]}, "bow_shock": {"x": [13], "z": [0]}, "earth": {"x": [1], "z": [0]}}})
+    r = client.get("/")
+    assert r.status_code == 200
+    # Exactly one threejs-wrap in initial HTML.
+    assert r.text.count('id="threejs-wrap"') == 1
+    # Single-renderer guard: dispose old renderer/controls and remove old canvases before creating a new one.
+    assert "__threejsRenderer.dispose" in r.text
+    assert "querySelectorAll('canvas')" in r.text
+    assert "__threejsOrbitControls.dispose" in r.text
+    # Resize handler resizes in place and updates camera aspect (no double init on mobile breakpoint).
+    assert "__threejsCamera.aspect" in r.text
+    assert "matchMedia('(max-width: 900px)')" in r.text
+    assert "resizePlot" in r.text

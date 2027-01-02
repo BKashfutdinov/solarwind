@@ -250,6 +250,13 @@ THREEJS_SCRIPT = r"""
   window.__threejsPayload = payload;
   var wrap = document.getElementById('threejs-wrap');
   if(!wrap || !window.THREE) return;
+  // Single-renderer guard: dispose any previous renderer (refetch/re-run)
+  // and remove its canvas so exactly one <canvas id="threejs-canvas">
+  // ever exists in #threejs-wrap. Without this a second WebGLRenderer
+  // is appended alongside the old one: mobile shows scene twice.
+  if(window.__threejsOrbitControls && window.__threejsOrbitControls.dispose){ try{ window.__threejsOrbitControls.dispose(); }catch(e){} }
+  if(window.__threejsRenderer){ try{ window.__threejsRenderer.dispose(); }catch(e){} try{ var _oldEl=window.__threejsRenderer.domElement; if(_oldEl && _oldEl.parentNode) _oldEl.parentNode.removeChild(_oldEl); }catch(e){} window.__threejsRenderer=null; window.__threejsOrbitControls=null; window.__threejsScene=null; window.__threejsCamera=null; window.__threejsGroups=null; window.__threejsGeneration=(window.__threejsGeneration||0)+1; }
+  wrap.querySelectorAll('canvas').forEach(function(c){ c.remove(); });
   var THREE = window.THREE;
   var renderer = new THREE.WebGLRenderer({antialias:true});
   renderer.setPixelRatio(window.devicePixelRatio||1);
@@ -365,7 +372,7 @@ THREEJS_SCRIPT = r"""
 })();
 """
 
-THREEJS_ORBIT_SCRIPT = '\n<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>\n<script type="module">\nimport { OrbitControls } from \'three/addons/controls/OrbitControls.js\';\n(function(){\n  var renderer = window.__threejsRenderer, camera = window.__threejsCamera, scene = window.__threejsScene;\n  var wrap = document.getElementById(\'threejs-wrap\');\n  if(!renderer || !camera || !wrap) return;\n  var controls = new OrbitControls(camera, renderer.domElement);\n  controls.enableDamping = true; controls.dampingFactor = 0.08;\n  controls.enablePan = true; controls.enableZoom = true; controls.enableRotate = true;\n  controls.update();\n  window.__threejsOrbitControls = controls; window.__threejsControls = controls;\n  window.resetThreejsView = function(){ var payload=window.__threejsPayload||{}; var eye=(payload.layout&&payload.layout.scene&&payload.layout.scene.camera&&payload.layout.scene.camera.eye)||{x:1.5,y:1.5,z:1.0}; var scale=Math.max(Math.abs((payload.x_range||[-25,25])[1]-(payload.x_range||[-25,25])[0]), Math.abs((payload.yz_range||[-25,25])[1]-(payload.yz_range||[-25,25])[0]), 10)/2; camera.position.set(eye.x*scale, eye.y*scale, eye.z*scale); controls.target.set(0,0,0); controls.update(); };\n  window.threejsResetView = window.resetThreejsView; window.resetView = window.resetThreejsView;\n  var btn = document.getElementById(\'reset-view\');\n  if(btn && !btn.dataset.bound){ btn.dataset.bound=\'1\'; btn.addEventListener(\'click\', window.resetThreejsView); }\n  // Keep the existing render loop in sync: OrbitControls updates in animate via update() if present.\n  if(window.__threejsAnimate){ /* handled by animate loop calling controls.update */ }\n})();\n</script>'
+THREEJS_ORBIT_SCRIPT = '\n<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>\n<script type="module">\nimport { OrbitControls } from \'three/addons/controls/OrbitControls.js\';\n(function(){\n  var renderer = window.__threejsRenderer, camera = window.__threejsCamera, scene = window.__threejsScene;\n  var wrap = document.getElementById(\'threejs-wrap\');\n  if(!renderer || !camera || !wrap) return;\n  if(window.__threejsOrbitControls && window.__threejsOrbitControls.dispose){ try{ window.__threejsOrbitControls.dispose(); }catch(e){} window.__threejsOrbitControls=null; }\n  var controls = new OrbitControls(camera, renderer.domElement);\n  controls.enableDamping = true; controls.dampingFactor = 0.08;\n  controls.enablePan = true; controls.enableZoom = true; controls.enableRotate = true;\n  controls.update();\n  window.__threejsOrbitControls = controls; window.__threejsControls = controls;\n  window.resetThreejsView = function(){ var payload=window.__threejsPayload||{}; var eye=(payload.layout&&payload.layout.scene&&payload.layout.scene.camera&&payload.layout.scene.camera.eye)||{x:1.5,y:1.5,z:1.0}; var scale=Math.max(Math.abs((payload.x_range||[-25,25])[1]-(payload.x_range||[-25,25])[0]), Math.abs((payload.yz_range||[-25,25])[1]-(payload.yz_range||[-25,25])[0]), 10)/2; camera.position.set(eye.x*scale, eye.y*scale, eye.z*scale); controls.target.set(0,0,0); controls.update(); };\n  window.threejsResetView = window.resetThreejsView; window.resetView = window.resetThreejsView;\n  var btn = document.getElementById(\'reset-view\');\n  if(btn && !btn.dataset.bound){ btn.dataset.bound=\'1\'; btn.addEventListener(\'click\', window.resetThreejsView); }\n  // Keep the existing render loop in sync: OrbitControls updates in animate via update() if present.\n  if(window.__threejsAnimate){ /* handled by animate loop calling controls.update */ }\n})();\n</script>'
 
 THREEJS_IMPORTMAP = '<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>'
 THREEJS_ORBIT_MODULE = THREEJS_ORBIT_SCRIPT.split('\n', 1)[1]
@@ -549,6 +556,11 @@ THREEJS_SLICE_SCRIPT = r"""
   if(!wrap || !window.THREE) return;
   var payload = JSON.parse(document.getElementById('slice3d-data').textContent);
   window.__threejsSlicePayload = payload;
+  // Single-renderer guard: dispose previous slice renderer and remove
+  // its canvas before creating a new one (prevents duplicate slice canvas
+  // when rebuildSlice re-runs this script).
+  if(window.__threejsSliceRenderer){ try{ window.__threejsSliceRenderer.dispose(); }catch(e){} try{ var _oldSliceEl=window.__threejsSliceRenderer.domElement; if(_oldSliceEl && _oldSliceEl.parentNode) _oldSliceEl.parentNode.removeChild(_oldSliceEl); }catch(e){} window.__threejsSliceRenderer=null; window.__threejsSliceScene=null; window.__threejsSliceCamera=null; window.__threejsSliceGroups=null; window.__threejsSliceGeneration=(window.__threejsSliceGeneration||0)+1; }
+  wrap.querySelectorAll('canvas').forEach(function(c){ c.remove(); });
   var THREE = window.THREE;
   var renderer = new THREE.WebGLRenderer({antialias:true});
   renderer.setPixelRatio(window.devicePixelRatio||1);
@@ -680,7 +692,7 @@ THREEJS_SLICE_SCRIPT = r"""
     }
   });
   window.rebuildThreejsSlice = function(newPayload){ window.__threejsSlicePayload = newPayload; };
-  function animate(){ requestAnimationFrame(animate); renderer.render(scene, cam); } animate();
+  window.__threejsSliceGeneration = window.__threejsSliceGeneration || 0; var _sliceGeneration = window.__threejsSliceGeneration; function animate(){ if(window.__threejsSliceGeneration !== _sliceGeneration) return; requestAnimationFrame(animate); renderer.render(scene, cam); } animate();
 })();
 """
 
