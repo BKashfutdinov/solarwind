@@ -224,3 +224,33 @@ def test_tab2_large_screen_three_planes_and_reference(client, monkeypatch):
     # Shared state: one update() drives all planes and the reference panel
     assert "renderLargeReference" in r.text
     assert r.text.count('threejsSliceUpdateNow_large_') >= 3
+
+def test_satellite_card_api(client):
+    r = client.get("/api/satellite-card?mass_kg=1000&length_m=2&width_m=2&height_m=2&panel_count=0&panel_area_m2=0&cr=1.35&pressure_n_per_m2=1&mode=random")
+    assert r.status_code == 200
+    d = r.json()
+    assert d["a_eff_m2"] == pytest.approx(6.0)
+    assert d["a_eff_per_kg_m2_per_kg"] == pytest.approx(0.006)
+    assert d["acceleration_m_s2"] == pytest.approx(0.0081)
+    assert "A_surf/4" in d["note"] and "Approximation" in d["note"]
+    assert client.get("/api/satellite-card?mass_kg=1000&length_m=2&width_m=2&height_m=2&panel_count=0&panel_area_m2=0&mode=given&alpha_deg=0&beta_deg=0").json()["a_eff_m2"] == pytest.approx(4.0)
+    assert client.get("/api/satellite-card?preset=leo_bus").status_code == 200
+    assert client.get("/api/satellite-card?preset=nope").status_code == 422
+    assert client.get("/api/satellite-card?mode=bogus").status_code == 422
+    assert client.get("/api/satellite-card?cr=9").status_code == 422
+
+def test_satellite_card_tab3(client, monkeypatch):
+    monkeypatch.setattr(web, "build_scene", lambda *a, **k: {
+        "timestamp_utc": "2026-01-01T00:00:00+00:00", "live": True, "r_mp_re": 10.0,
+        "p_dyn_npa": 1.0, "bz_gsm_nt": 0.0, "dst_nt": 0.0, "tle_preset": "vanguard",
+        "window_min": 30, "drivers": {}, "field_lines": [], "field_line_meta": [],
+        "orbit": [{"time": "2026-01-01T00:00:00+00:00", "gsm_re": [1, 0, 0], "mlt": 12.0, "regime": "magnetosphere", "velocity_gsm_kms": [1, 0, 0]}],
+        "slice_xz": {"magnetopause": {"x": [10], "z": [0]}, "bow_shock": {"x": [13], "z": [0]}, "earth": {"x": [1], "z": [0]}}})
+    r = client.get("/")
+    assert r.status_code == 200
+    assert 'id="tab-satellite"' in r.text and 'data-tab="satellite"' in r.text and "Tab 3" in r.text
+    for needle in ['id="sat-mass"', 'id="sat-length"', 'id="sat-width"', 'id="sat-height"', 'id="sat-panel-count"', 'id="sat-panel-area"', 'id="sat-panel-angle"', 'id="sat-cr"', 'id="sat-pressure"', 'id="sat-alpha"', 'id="sat-beta"', 'id="sat-mode"', 'id="satellite-preset"', 'id="satellite-scheme"', 'id="sat-aeff"', 'id="sat-aeff-per-kg"', 'id="sat-accel"', "Max (upper estimate)", "Random orientation", "max(0, n", "A_surf/4", "SRP", "Solar-wind", "Residual-atmosphere", "flow vector", "irradiated"]:
+        assert needle in r.text, needle
+    assert "CubeSat" in r.text and "LEO bus" in r.text and "GEO comms" in r.text
+    assert "updateSatelliteCard" in r.text and "/api/satellite-card" in r.text
+    assert r.text.count('data-panel="') == 3
