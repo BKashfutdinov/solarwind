@@ -176,7 +176,7 @@ def build_threejs_scene(scene):
         for i, p in enumerate(orb):
             if p["time"] <= ts: now_idx = i
         np_ = orb[now_idx]
-        objects.append({"name": "NOW", "type": "marker", "layer": "orbit", "color": "yellow", "size": 8,
+        objects.append({"name": "NOW", "type": "marker", "layer": "orbit", "color": "yellow", "size": _orbit_point_size(x_range, yz_range),
                        "point": [float(v) for v in np_["gsm_re"]],
                        "text": f"{np_['time']} MLT {np_.get('mlt', np_.get('mlt_h'))} {np_['regime']}", "index": now_idx})
         v = np_.get("velocity_gsm_kms", [0, 0, 0]) or [0, 0, 0]
@@ -512,7 +512,7 @@ def build_threejs_slice(plane="xz", data=None, orbit=None, libration_point_gsm=N
         for i, p in enumerate(orb):
             if p.get("time", "") <= (d.get("timestamp_utc", "") or ""): now_idx = i
         if proj:
-            objects.append({"name": "NOW_2d", "type": "marker", "layer": "orbit", "color": "#ff5a5a", "size": 5, "point": proj[now_idx], "text": orb[now_idx].get("time", ""), "index": now_idx})
+            objects.append({"name": "NOW_2d", "type": "marker", "layer": "orbit", "color": "yellow", "size": _orbit_point_size((0.0, _span_h), (0.0, _span_v)), "point": proj[now_idx], "text": orb[now_idx].get("time", ""), "index": now_idx})
             vv = orb[now_idx].get("velocity_gsm_kms") or [0, 0, 0]
             objects.append(_line("velocity_2d", [proj[now_idx], [proj[now_idx][0] + float(vv[{"x":0,"y":1,"z":2}[h]])*0.05, proj[now_idx][1] + float(vv[{"x":0,"y":1,"z":2}[v]])*0.05]], "#ff5a5a", 2, "solid", "orbit"))
     # Range from contours + orbit, padded
@@ -570,10 +570,24 @@ THREEJS_SLICE_SCRIPT = r"""
   var scene = new THREE.Scene();
   var w = wrap.clientWidth||900, hgt = wrap.clientHeight||360;
   var hr = payload.horiz_range, vr = payload.vert_range;
-  var cam = new THREE.OrthographicCamera(hr[0], hr[1], vr[1], vr[0], 0.1, 10);
+  // Equal scale on both axes: horiz/vert spans must have ratio = canvas
+  // width/height, otherwise pixels-per-RE differ per axis (distortion).
+  // Expand only the smaller dimension (preserving centre/content) so
+  // x_range and yz_range share one scale.
+  function _equalScaleView(left, right, top, bottom){
+    var w = wrap.clientWidth||900, h = wrap.clientHeight||360;
+    var aspect = w/h;
+    var hspan = right-left, vspan = top-bottom;
+    var vspan2 = Math.max(vspan, hspan/aspect);
+    var hspan2 = vspan2*aspect;
+    var cx=(left+right)/2, cy=(top+bottom)/2;
+    return { left: cx-hspan2/2, right: cx+hspan2/2, top: cy+vspan2/2, bottom: cy-vspan2/2 };
+  }
+  var _initialView = _equalScaleView(hr[0], hr[1], vr[1], vr[0]);
+  var cam = new THREE.OrthographicCamera(_initialView.left, _initialView.right, _initialView.top, _initialView.bottom, 0.1, 10);
   cam.position.set(0, 0, 5); cam.lookAt(0, 0, 0);
-  var _sliceView = { left: hr[0], right: hr[1], top: vr[1], bottom: vr[0] };
-  var _sliceInitial = { left: hr[0], right: hr[1], top: vr[1], bottom: vr[0] };
+  var _sliceView = { left: _initialView.left, right: _initialView.right, top: _initialView.top, bottom: _initialView.bottom };
+  var _sliceInitial = { left: _initialView.left, right: _initialView.right, top: _initialView.top, bottom: _initialView.bottom };
   window.__threejsSliceView = _sliceView; window.__threejsSliceCamera = cam; window.__threejsSliceControls = _sliceView;
   function _applySliceView(){ cam.left=_sliceView.left; cam.right=_sliceView.right; cam.top=_sliceView.top; cam.bottom=_sliceView.bottom; cam.updateProjectionMatrix(); }
   function _sliceResetView(){ _sliceView.left=_sliceInitial.left; _sliceView.right=_sliceInitial.right; _sliceView.top=_sliceInitial.top; _sliceView.bottom=_sliceInitial.bottom; _applySliceView(); }
@@ -604,6 +618,7 @@ THREEJS_SLICE_SCRIPT = r"""
   renderer.domElement.addEventListener('pointerleave', function(){ _drag=null; });
   var _rbtn=document.getElementById('reset-slice-view'); if(_rbtn && ! _rbtn.dataset.bound){ _rbtn.dataset.bound='1'; _rbtn.addEventListener('click', _sliceResetView); }
   window.__slicePanZoom = { getView:function(){return _sliceView;}, reset:_sliceResetView, setView:function(v){ _sliceView.left=v.left; _sliceView.right=v.right; _sliceView.top=v.top; _sliceView.bottom=v.bottom; _applySliceView(); } };
+  window.addEventListener('resize', function(){ var nw=wrap.clientWidth||900, nh=wrap.clientHeight||360; if(nw && nh){ renderer.setSize(nw, nh); var aspect=nw/nh; var hspan=_sliceView.right-_sliceView.left, vspan=_sliceView.top-_sliceView.bottom; var v2=Math.max(vspan, hspan/aspect), h2=v2*aspect; var cx=(_sliceView.left+_sliceView.right)/2, cy=(_sliceView.top+_sliceView.bottom)/2; _sliceView.left=cx-h2/2; _sliceView.right=cx+h2/2; _sliceView.bottom=cy-v2/2; _sliceView.top=cy+v2/2; _applySliceView(); } });
 
   function colorOf(c){ try{ return new THREE.Color(c); }catch(e){ return new THREE.Color(0xffffff); } }
   function lineObj(o){
@@ -643,7 +658,7 @@ THREEJS_SLICE_SCRIPT = r"""
         sg.add(mesh); pickables.push(mesh);
       });
     } else if(o.type==='marker'){
-      var mesh=new THREE.Mesh(new THREE.SphereGeometry(Math.max(0.3,(o.size||5)/10),16,12), new THREE.MeshBasicMaterial({color: colorOf(o.color)}));
+      var mesh=new THREE.Mesh(new THREE.SphereGeometry(Math.max(0.03,(o.size||1)/10),16,12), new THREE.MeshBasicMaterial({color: colorOf(o.color)}));
       mesh.position.set(o.point[0], o.point[1], 0); mesh.userData={name:o.name, text:o.text};
       sg.add(mesh); pickables.push(mesh); if(o.name==='NOW_2d') nowMarker=mesh;
     }
