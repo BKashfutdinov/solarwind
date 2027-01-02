@@ -494,7 +494,7 @@ def build_threejs_slice(plane="xz", data=None, orbit=None, libration_point_gsm=N
     orb = orbit or []
     if orb:
         proj = [[float(p["gsm_re"][{"x":0,"y":1,"z":2}[h]]), float(p["gsm_re"][{"x":0,"y":1,"z":2}[v]])] for p in orb if p.get("gsm_re")]
-        if len(proj) >= 2: objects.append(_line("orbit_projection", proj, "#ffffff", 1, "solid", "orbit", True))
+        if proj: objects.append(_line("orbit_projection", proj if len(proj) >= 2 else [proj[0], proj[0]], "#ffffff", 1, "solid", "orbit", True))
         # Size inversely proportional to the (preliminary) plane span, capped,
         # computed from contours already in `objects` so it reflects the
         # actual rendered range rather than a fixed huge value.
@@ -510,7 +510,7 @@ def build_threejs_slice(plane="xz", data=None, orbit=None, libration_point_gsm=N
         objects.append(_points("orbit_points_2d", proj, "rgba(255,255,255,0.85)", _orbit_point_size((0.0, _span_h), (0.0, _span_v)), "orbit", [_orbit_customdata(p, i) for i, p in enumerate(orb)]))
         now_idx = 0
         for i, p in enumerate(orb):
-            if p.get("time", "") <= (d.get("timestamp_utc", "") or ""): now_idx = i
+            if p.get("time", "") <= (d.get("timestamp_utc", "") or "") and i < len(proj): now_idx = i
         if proj:
             objects.append({"name": "NOW_2d", "type": "marker", "layer": "orbit", "color": "yellow", "size": _orbit_point_size((0.0, _span_h), (0.0, _span_v)), "point": proj[now_idx], "text": orb[now_idx].get("time", ""), "index": now_idx})
             vv = orb[now_idx].get("velocity_gsm_kms") or [0, 0, 0]
@@ -677,8 +677,8 @@ THREEJS_SLICE_SCRIPT = r"""
     if(nowMarker) nowMarker.position.set(q[0], q[1], 0);
     // Velocity vector (2D): remove static initial line and previous rebuild,
     // then draw the projected velocity for the scrubbed point only.
-    if(velLine2d){ scene.remove(velLine2d); velLine2d=null; }
-    var old=scene.getObjectByName('threejs-velocity-2d'); if(old) scene.remove(old);
+    if(velLine2d){ if(velLine2d.parent) velLine2d.parent.remove(velLine2d); else scene.remove(velLine2d); velLine2d=null; }
+    var old=scene.getObjectByName('threejs-velocity-2d'); if(old && old.parent) old.parent.remove(old);
     var orb=payload.orbit_points||[]; var p=orb[i];
     if(p && p.velocity_gsm_kms){
       var axIdx={'x':0,'y':1,'z':2};
@@ -687,7 +687,7 @@ THREEJS_SLICE_SCRIPT = r"""
       var line=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(q[0],q[1],0),
         new THREE.Vector3(q[0]+v[hi]*s, q[1]+v[vi]*s, 0)]),
         new THREE.LineBasicMaterial({color:0xff5a5a}));
-      line.name='threejs-velocity-2d'; scene.add(line);
+      line.name='threejs-velocity-2d'; (sliceGroups['orbit']||scene).add(line);
     }
   };
   // NOTE: nowMarker is in plane coords; update via projected payload points if available.
@@ -767,6 +767,6 @@ def build_threejs_slice_html(plane="xz", data=None, orbit=None, libration_point_
     return (f'<div id="slice3d-wrap{_suffix}" class="slice3d-wrap" style="width:100%;height:100%;min-height:300px;position:relative">'
             f'<button id="reset-slice-view{_suffix}" type="button" title="Reset view" style="position:absolute;top:8px;right:8px;z-index:10">Reset view</button>'
             + svg +
-            f'<script type="application/json" id="slice3d-data-{instance}">{json.dumps(payload)}</script>'
+            f'<script type="application/json" id="{"slice3d-data-" + instance if instance else "slice3d-data"}">{json.dumps(payload)}</script>'
             f'<script>{LOCAL_THREE_JS}</script>'
             f'<script>{script}</script></div>')

@@ -316,7 +316,7 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 </nav>
 </header>
 <span id="status" role="status" aria-live="polite"></span><div id="legend-row" aria-label="Legend"><span><span style="color:#ff8c1a">■</span> Magnetopause (orange)</span><span><span style="color:#2fd67e">■</span> Bow shock / open field lines (green, dashed)</span><span><span style="color:#ffd166">■</span> Radiation belts (yellow, dashed)</span><span><span style="color:#4fc3f7">■</span> Magnetosheath / solar wind</span></div>
-<div id="tab-cockpit" data-panel="cockpit" class="tab-panel active" role="tabpanel">
+<div id="panel-cockpit" data-panel="cockpit" class="tab-panel active" role="tabpanel">
 <main>
 <div id="scene-wrap">{fig_html}</div>
 <aside id="panel">
@@ -353,7 +353,7 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 <div id="velocity-vector" class="compact-time">velocity vector</div>
 </div>
 
-<section id="tab-large" data-panel="large" class="tab-panel" role="tabpanel" aria-label="Large screen">
+<section id="panel-large" data-panel="large" class="tab-panel" role="tabpanel" aria-label="Large screen">
 <div class="large-plane"><h3>X-Z plane</h3><div class="large-slice" id="large-slice-xz">{large_xz_html}</div></div>
 <div class="large-plane"><h3>X-Y plane</h3><div class="large-slice" id="large-slice-xy">{large_xy_html}</div></div>
 <div class="large-plane"><h3>Y-Z plane</h3><div class="large-slice" id="large-slice-yz">{large_yz_html}</div></div>
@@ -373,7 +373,7 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 <p class="ref-row">GSM: +X Sun, +Y Dusk, +Z North · Earth centre origin · Empirical model (not MHD).</p>
 </div>
 </section>
-<section id="tab-satellite" data-panel="satellite" class="tab-panel" role="tabpanel" aria-label="Satellite card">
+<section id="panel-satellite" data-panel="satellite" class="tab-panel" role="tabpanel" aria-label="Satellite card">
 <div id="satellite-grid">
 <div class="card"><h3>Spacecraft — editable inputs</h3>
 <p><label>Preset <select id="satellite-preset" aria-label="Satellite preset">{sat_preset_options}</select></label></p>

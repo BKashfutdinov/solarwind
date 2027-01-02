@@ -206,7 +206,7 @@ def test_tab2_large_screen_three_planes_and_reference(client, monkeypatch):
     # (getElementById('tab-large') returned the button, so .active never
     # landed on the panel and Tab 2 stayed hidden).
     assert 'id="panel-cockpit"' in r.text and 'id="panel-large"' in r.text
-    assert r.text.count('data-panel="') == 2
+    assert r.text.count('data-panel="') == 3  # cockpit + large + satellite
     assert "pn.getAttribute('data-panel')" in r.text
     assert "getElementById('tab-cockpit')" not in r.text and "getElementById('tab-large')" not in r.text
     # Three planes, each reusing the existing slice renderer with distinct instance ids
@@ -254,3 +254,46 @@ def test_satellite_card_tab3(client, monkeypatch):
     assert "CubeSat" in r.text and "LEO bus" in r.text and "GEO comms" in r.text
     assert "updateSatelliteCard" in r.text and "/api/satellite-card" in r.text
     assert r.text.count('data-panel="') == 3
+
+
+def test_tab2_large_trajectory_all_planes(client, monkeypatch):
+    """Tab 2 slices must carry orbit track + markers + NOW via build_threejs_slice(orbit=...),
+    with instance-scoped update() driving all three planes."""
+    monkeypatch.setattr(web, "build_scene", lambda *a, **k: {
+        "timestamp_utc": "2026-01-01T00:30:00+00:00", "live": True, "r_mp_re": 10.0,
+        "p_dyn_npa": 1.0, "bz_gsm_nt": 0.0, "dst_nt": 0.0, "tle_preset": "vanguard",
+        "window_min": 30, "drivers": {}, "field_lines": [], "field_line_meta": [],
+        "orbit": [
+            {"time": "2026-01-01T00:00:00+00:00", "gsm_re": [1, 0, 0], "mlt": 12.0,
+             "regime": "magnetosphere", "velocity_gsm_kms": [1, 0, 0]},
+            {"time": "2026-01-01T01:00:00+00:00", "gsm_re": [2, 1, 0.5], "mlt": 12.0,
+             "regime": "magnetosphere", "velocity_gsm_kms": [0, 1, 0]}],
+        "slice_xz": {"magnetopause": {"x": [10, -10], "z": [0, 0]}, "bow_shock": {"x": [13, -13], "z": [0, 0]}, "earth": {"x": [1], "z": [0]}},
+        "slice_xy": {"magnetopause": {"x": [10, -10], "y": [0, 0]}, "bow_shock": {"x": [13, -13], "y": [0, 0]}, "earth": {"x": [1], "y": [0]}},
+        "slice_yz": {"magnetopause": {"y": [10, -10], "z": [0, 0]}, "bow_shock": {"y": [13, -13], "z": [0, 0]}, "earth": {"y": [1], "z": [0]}}})
+    from solarwind.infrastructure.viz.threejs import build_threejs_slice, build_threejs_slice_html
+    scene = {"timestamp_utc": "2026-01-01T00:30:00+00:00",
+             "orbit": [{"time": "2026-01-01T00:00:00+00:00", "gsm_re": [1, 0, 0],
+                       "velocity_gsm_kms": [1, 0, 0]},
+                      {"time": "2026-01-01T01:00:00+00:00", "gsm_re": [2, 1, 0.5],
+                       "velocity_gsm_kms": [0, 1, 0]}],
+             "slice_xz": {"magnetopause": {"x": [10, -10], "z": [0, 0]}}}
+    for plane in ("xz", "xy", "yz"):
+        sl = build_threejs_slice(plane, data=scene["slice_xz"], orbit=scene["orbit"])
+        assert any(o["name"] == "orbit_projection" for o in sl["objects"]), plane
+        assert any(o["name"] == "orbit_points_2d" for o in sl["objects"]), plane
+        assert any(o["name"] == "NOW_2d" for o in sl["objects"]), plane
+        assert sl["orbit_projection_points"] == [[1.0, 0.0], [2.0, sl["orbit_projection_points"][1][1]]] or len(sl["orbit_projection_points"]) == 2
+        assert sl["now_index"] == 0
+        html = build_threejs_slice_html(plane, data=scene["slice_xz"], orbit=scene["orbit"], instance=f"large_{plane}")
+        assert f"threejsSliceUpdateNow_large_{plane}" in html
+        assert f'id="slice3d-data-large_{plane}"' in html
+        assert "orbit_projection" in html and "orbit_points_2d" in html and "NOW_2d" in html
+    r = client.get("/")
+    assert r.status_code == 200
+    # Shared update() drives all three instance-scoped trajectories.
+    for plane in ("xz", "xy", "yz"):
+        assert f"threejsSliceUpdateNow_large_{plane}(idx0)" in r.text
+        assert f'id="slice3d-data-large_{plane}"' in r.text
+    assert r.text.count("orbit_projection") >= 3  # one per large plane (+ Tab 1)
+    assert r.text.count("NOW_2d") >= 3
