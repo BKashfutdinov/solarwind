@@ -167,6 +167,14 @@ def _cockpit_html(scene):
     badge_cls = "live" if scene.get("live") else "fallback"
     scene_json = json.dumps(scene)
     now_p = orb[now_idx] if orb else {}
+    _large_slice = lambda plane, key: build_threejs_slice_html(plane, data=scene.get(key, {}), orbit=scene.get("orbit", []), libration_point_gsm=scene.get("libration_point_gsm"), reference_orbits=scene.get("reference_orbits", []), instance=f"large_{plane}")
+    large_xz_html = _large_slice("xz", "slice_xz"); large_xy_html = _large_slice("xy", "slice_xy"); large_yz_html = _large_slice("yz", "slice_yz")
+    _drv = scene.get("drivers") or {}
+    _large_local_n = now_p.get("local_n_cm3") if now_p.get("local_n_cm3") is not None else _drv.get("n_cm3")
+    _large_local_v = now_p.get("local_v_kms") if now_p.get("local_v_kms") is not None else _drv.get("v_kms")
+    _large_local_bz = now_p.get("local_bz_nt") if now_p.get("local_bz_nt") is not None else _drv.get("bz")
+    _large_gsm = " ".join(f"{float(v):.4f}" for v in now_p.get("gsm_re", [])) if now_p.get("gsm_re") else "—"
+    _large_scale_txt = f"{scene.get('scale', 'auto')} · X {scene.get('x_range_re', [-25, 25])} · YZ {scene.get('yz_range_re', [-25, 25])} R_E"
     initial_time = _fmt_timestamp_utc(now_p.get("time", scene.get("timestamp_utc", "")))
     ephemeris_label = html.escape(str(scene.get("ephemeris_label") or scene.get("tle_preset") or "TLE"))
     tle_disabled = " disabled" if scene.get("orbit_kind") in LONG_KINDS else ""
@@ -233,6 +241,18 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
   #slice2d{{height:auto;min-height:320px;max-height:460px}}
   #timeline{{flex-wrap:wrap}}
 }}
+#tab-nav{{display:flex;gap:8px;padding:6px 12px;border-bottom:1px solid #223;background:#0a1220}}
+#tab-nav button[aria-selected="true"]{{background:#ff8c1a;color:#05070d;font-weight:bold}}
+.tab-panel{{display:none}} .tab-panel.active{{display:block}}
+#tab-large.active{{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:10px;padding:8px 10px;height:calc(100vh - 240px);min-height:560px;overflow:hidden}}
+.large-plane{{border:1px solid #223;background:#05070d;padding:8px;min-height:0;overflow:hidden;display:flex;flex-direction:column}}
+.large-plane h3{{margin:4px 0;font-size:14px}}
+.large-slice{{flex:1;min-height:0;position:relative}}
+.large-slice .slice3d-wrap{{height:100%}}
+#large-reference{{border:1px solid #223;background:#0a1220;padding:8px;overflow:auto}}
+#large-reference h3{{margin:5px 0}}
+#large-reference .ref-row{{font-size:13px;margin:3px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+@media (max-width: 900px) {{#tab-large.active{{grid-template-columns:1fr;grid-template-rows:auto auto auto auto;height:auto;min-height:0}}}}
 </style></head><body>
 <header title="L1 measurement point -> GSM calculation>
 <div class="header-row-1"><span class="badge {badge_cls_esc}" id="badge">{badge_esc}</span>
@@ -251,8 +271,13 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 <label style="white-space:nowrap">Scale <select id="scale-switch" aria-label="Scale switch">
 <option value="auto" selected>Auto</option><option value="near">Near (20)</option><option value="leo">Near (20)</option><option value="lunar">Lunar (75)</option><option value="l1">L1 (280)</option></select></label>
 </div>
+<nav id="tab-nav" role="tablist" aria-label="Views">
+<button id="tab-cockpit" role="tab" aria-selected="true" data-tab="cockpit">Tab 1 · Cockpit</button>
+<button id="tab-large" role="tab" aria-selected="false" data-tab="large">Tab 2 · Large screen</button>
+</nav>
 </header>
 <span id="status" role="status" aria-live="polite"></span><div id="legend-row" aria-label="Legend"><span><span style="color:#ff8c1a">■</span> Magnetopause (orange)</span><span><span style="color:#2fd67e">■</span> Bow shock / open field lines (green, dashed)</span><span><span style="color:#ffd166">■</span> Radiation belts (yellow, dashed)</span><span><span style="color:#4fc3f7">■</span> Magnetosheath / solar wind</span></div>
+<div id="tab-cockpit" class="tab-panel active" role="tabpanel">
 <main>
 <div id="scene-wrap">{fig_html}</div>
 <aside id="panel">
@@ -288,6 +313,27 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 <div id="current-time-regime" class="compact-time">{initial_time_esc} &middot; {regime_esc}</div>
 <div id="velocity-vector" class="compact-time">velocity vector</div>
 </div>
+
+<section id="tab-large" class="tab-panel" role="tabpanel" aria-label="Large screen">
+<div class="large-plane"><h3>X-Z plane</h3><div class="large-slice" id="large-slice-xz">{large_xz_html}</div></div>
+<div class="large-plane"><h3>X-Y plane</h3><div class="large-slice" id="large-slice-xy">{large_xy_html}</div></div>
+<div class="large-plane"><h3>Y-Z plane</h3><div class="large-slice" id="large-slice-yz">{large_yz_html}</div></div>
+<div id="large-reference"><h3>Reference</h3>
+<p class="ref-row">Orbit <select id="orbit-selector-large" aria-label="Orbit selector (large screen)">{orbit_options}</select></p>
+<p class="ref-row">Ephemeris: <span id="large-ephemeris">{ephemeris_label}</span> ({html.escape(str(scene.get('orbit_kind', '')))})</p>
+<p class="ref-row">Time: <span id="large-time">{initial_time_esc}</span></p>
+<p class="ref-row">Regime: <span id="large-regime">{regime_esc}</span></p>
+<p class="ref-row">MLT: <span id="large-mlt">{_initial_mlt}</span> · r_re: <span id="large-r-re">{_initial_r_re}</span> R_E · Alt: <span id="large-alt-km">{_initial_alt_km}</span> km</p>
+<p class="ref-row">GSM (R_E): <span id="large-gsm">{_large_gsm}</span></p>
+<p class="ref-row">Velocity: <span id="large-velocity">—</span></p>
+<p class="ref-row">Local: n <span id="large-local-n">{_large_local_n}</span> cm^-3 · v <span id="large-local-v">{_large_local_v}</span> km/s · Bz <span id="large-local-bz">{_large_local_bz}</span> nT · P_dyn <span id="large-local-pdyn">{pdisp_esc}</span> nPa · R_mp <span id="large-rmp">{rmdisp_esc}</span> R_E</p>
+<p class="ref-row">Drivers (L1): n {_drv.get('n_cm3', '—')} cm^-3 · v {_drv.get('v_kms', '—')} km/s · Bx {_drv.get('bx', '—')} nT · By {_drv.get('by', '—')} nT · Bz {_drv.get('bz', '—')} nT</p>
+<p class="ref-row">Window: <span id="large-window">{scene.get('window_min', '—')} min</span> · Scale: <span id="large-scale">{_large_scale_txt}</span></p>
+<p class="ref-row">Dst: <span id="large-dst">{dtdisp_esc}</span> nT · Bz (GSM): <span id="large-bz">{bzdisp_esc}</span> nT</p>
+<div id="large-scale-bar" title="Scale bar: 10 R_E"><span style="display:inline-block;width:100px;border-bottom:2px solid #8fd7ff;border-left:1px solid #8fd7ff;border-right:1px solid #8fd7ff"></span> 10 R_E</div>
+<p class="ref-row">GSM: +X Sun, +Y Dusk, +Z North · Earth centre origin · Empirical model (not MHD).</p>
+</div>
+</section>
 <footer>L1 measurement point -> GSM calculation. Empirical model (IGRF n&lt;=4, Shue/Fairfield), not MHD. GSM: +X Sun, +Y Dusk, +Z North. Drivers from L1 (NOAA SWPC RTSW); boundaries/regimes computed in GSM relative to Earth centre.</footer>
 <script type="application/json" id="scene-data">{scene_json}</script>
 <script>
@@ -348,6 +394,10 @@ function update(i){{ if(!orb.length || !Number.isInteger(i)) return;
  if(p.time){{document.getElementById('current-time-regime').textContent=fmtTime(p.time)+' · '+p.regime; const tl=document.getElementById('timeline-label'); if(tl&&orb.length>1){{const hrs=(new Date(p.time)-new Date(orb[0].time))/3600000; tl.textContent=(hrs>=24?('T+'+Math.round(hrs/24)+'d '+Math.round(hrs%24)+'h'):('T+'+Math.round(hrs)+'h'));}}}}
  if(window.threejsUpdateNow) threejsUpdateNow(idx0);
  if(window.threejsSliceUpdateNow) threejsSliceUpdateNow(idx0);
+ if(window.threejsSliceUpdateNow_large_xz) threejsSliceUpdateNow_large_xz(idx0);
+ if(window.threejsSliceUpdateNow_large_xy) threejsSliceUpdateNow_large_xy(idx0);
+ if(window.threejsSliceUpdateNow_large_yz) threejsSliceUpdateNow_large_yz(idx0);
+ renderLargeReference(p);
 }}
 document.getElementById('plane-selector').addEventListener('change',e=>setPlane(e.target.value));
 renderOrbitPoints2D(); bindOrbitPoints2D();
@@ -363,7 +413,10 @@ document.getElementById('scrub').addEventListener('input',e=>update(parseInt(e.t
 document.getElementById('play').addEventListener('click',playTimeline);
 document.getElementById('pause').addEventListener('click',pauseTimeline);
 document.querySelectorAll('[data-layer]').forEach(cb=>cb.addEventListener('change',()=>{{
- window.__layerState=window.__layerState||{{}}; window.__layerState[cb.dataset.layer]=cb.checked; if(window.threejsSetLayer) threejsSetLayer(cb.dataset.layer, cb.checked); if(window.threejsSetSliceLayer) threejsSetSliceLayer(cb.dataset.layer, cb.checked);}}));
+ window.__layerState=window.__layerState||{{}}; window.__layerState[cb.dataset.layer]=cb.checked; if(window.threejsSetLayer) threejsSetLayer(cb.dataset.layer, cb.checked); if(window.threejsSetSliceLayer) threejsSetSliceLayer(cb.dataset.layer, cb.checked);
+ if(window.threejsSetSliceLayer_large_xz) threejsSetSliceLayer_large_xz(cb.dataset.layer, cb.checked);
+ if(window.threejsSetSliceLayer_large_xy) threejsSetSliceLayer_large_xy(cb.dataset.layer, cb.checked);
+ if(window.threejsSetSliceLayer_large_yz) threejsSetSliceLayer_large_yz(cb.dataset.layer, cb.checked);}}));
 const LONG_ORBITS=['lunar_transfer','libration_transfer','halo','l1_transfer','l1_halo','l2_halo','eml1_halo'];
 function syncControlsFromResponse(d){{const preset=d.tle_preset||'vanguard'; const kind=d.orbit_kind||(preset==='lunar_transfer'?'lunar_transfer':'tle');
  const isLong=LONG_ORBITS.includes(kind)||LONG_ORBITS.includes(preset);
@@ -374,6 +427,7 @@ function syncControlsFromResponse(d){{const preset=d.tle_preset||'vanguard'; con
    if(idx>=0) wsel.selectedIndex=idx; }}
  const sc=document.getElementById('scale-switch'); if(sc) sc.value=d.scale||((preset==='halo'||preset==='libration_transfer'||preset==='l1_halo'||preset==='l1_transfer'||preset==='l2_halo'||kind==='halo'||kind==='libration_transfer'||kind==='l1_transfer'||kind==='l2_halo')?'l1':(preset==='eml1_halo'||kind==='eml1_halo'||kind==='lunar_transfer')?'lunar':'auto');
  const tc=document.getElementById('tle-control'); if(tc) tc.disabled=isLong;
+ const los=document.getElementById('orbit-selector-large'); if(los && [...los.options].some(o=>o.value===preset)) los.value=preset;
  const eo=document.getElementById('ephemeris-option'); if(eo) eo.textContent=d.ephemeris_label||preset||'TLE';}}
 async function rebuildFigure(params){{try{{const fr=await fetch('/api/figure?' +params); if(!fr.ok) throw new Error('HTTP '+fr.status); const f=await fr.json();
  const wrap=document.getElementById('scene-wrap'); if(!wrap) return;
@@ -438,9 +492,39 @@ document.getElementById('scale-switch').addEventListener('change',async e=>{{con
  if(window.setThreejsRange) setThreejsRange(rng[0], rng[1]);}});
 function resizePlot(){{ // Single renderer only: resize the live renderer in place, never re-init. Update camera aspect so crossing @media (max-width: 900px) does not leave a stale second view.
    const wrap=document.getElementById('threejs-wrap'); if(wrap && window.__threejsRenderer){{ const w=wrap.clientWidth||0, h=wrap.clientHeight||0; if(w && h){{ window.__threejsRenderer.setSize(w,h); if(window.__threejsCamera){{ window.__threejsCamera.aspect=w/h; window.__threejsCamera.updateProjectionMatrix(); }} }} }}
-   const swrap=document.getElementById('slice3d-wrap'); if(swrap && window.__threejsSliceRenderer){{ const w2=swrap.clientWidth||0, h2=swrap.clientHeight||0; if(w2 && h2) window.__threejsSliceRenderer.setSize(w2,h2); }} }} window.addEventListener('resize',resizePlot); window.addEventListener('orientationchange',resizePlot); if(window.matchMedia) try{{ window.matchMedia('(max-width: 900px)').addEventListener('change',resizePlot); }}catch(e){{}} const layersDetails=document.getElementById('layers-details'); if(layersDetails && window.matchMedia('(min-width: 901px)').matches) layersDetails.open=true;
+   const swrap=document.getElementById('slice3d-wrap'); if(swrap && window.__threejsSliceRenderer){{ const w2=swrap.clientWidth||0, h2=swrap.clientHeight||0; if(w2 && h2) window.__threejsSliceRenderer.setSize(w2,h2); }}
+ [["slice3d-wrap-large-xz","__threejsSliceRenderer_large_xz"],["slice3d-wrap-large-xy","__threejsSliceRenderer_large_xy"],["slice3d-wrap-large-yz","__threejsSliceRenderer_large_yz"]].forEach(function(pair){{ var w=document.getElementById(pair[0]); var r=window[pair[1]]; if(w && r){{ var ww=w.clientWidth||0, hh=w.clientHeight||0; if(ww && hh) r.setSize(ww,hh); }} }}); }} window.addEventListener('resize',resizePlot); window.addEventListener('orientationchange',resizePlot); if(window.matchMedia) try{{ window.matchMedia('(max-width: 900px)').addEventListener('change',resizePlot); }}catch(e){{}} const layersDetails=document.getElementById('layers-details'); if(layersDetails && window.matchMedia('(min-width: 901px)').matches) layersDetails.open=true;
 window.__layerState={{}}; document.querySelectorAll('[data-layer]').forEach(cb=>{{ window.__layerState[cb.dataset.layer]=cb.checked; }}); if(window.__applyThreejsLayers) __applyThreejsLayers();
 update(idx);
+
+function renderLargeReference(p){{
+  if(!p) return; var set=function(id,v){{ var el=document.getElementById(id); if(el) el.textContent=(v===null||v===undefined||v==='')?'—':String(v); }};
+  set('large-time', p.time ? fmtTime(p.time) : ''); set('large-regime', p.regime||'');
+  set('large-mlt', (p.mlt!==undefined&&p.mlt!==null)?Number(p.mlt).toFixed(2)+' h':(p.mlt_h!==undefined&&p.mlt_h!==null)?Number(p.mlt_h).toFixed(2)+' h':'—');
+  set('large-r-re', (p.r_re!==undefined&&p.r_re!==null)?Number(p.r_re).toFixed(4):(p.gsm_re?Math.hypot(p.gsm_re[0],p.gsm_re[1],p.gsm_re[2]).toFixed(4):'—'));
+  set('large-alt-km', (p.alt_km!==undefined&&p.alt_km!==null)?Math.round(Number(p.alt_km)):(p.alt_re!==undefined&&p.alt_re!==null)?Math.round(Number(p.alt_re)*6378.135):'—');
+  set('large-gsm', p.gsm_re ? p.gsm_re.map(Number).join(', ') : '—');
+  set('large-velocity', p.velocity_gsm_kms ? p.velocity_gsm_kms.map(Number).join(', ')+' km/s' : '—');
+  var D=(scene&&scene.drivers)||{{}};
+  set('large-local-n', (p.local_n_cm3!==undefined&&p.local_n_cm3!==null)?p.local_n_cm3:(D.n_cm3!==undefined?D.n_cm3:'—'));
+  set('large-local-v', (p.local_v_kms!==undefined&&p.local_v_kms!==null)?p.local_v_kms:(D.v_kms!==undefined?D.v_kms:'—'));
+  set('large-local-bz', (p.local_bz_nt!==undefined&&p.local_bz_nt!==null)?p.local_bz_nt:(D.bz!==undefined?D.bz:'—'));
+  set('large-local-pdyn', (p.local_p_dyn_npa!==undefined&&p.local_p_dyn_npa!==null)?p.local_p_dyn_npa:(scene.p_dyn_npa!==undefined?scene.p_dyn_npa:'—'));
+  set('large-rmp', scene.r_mp_re!==undefined?scene.r_mp_re:'—');
+  set('large-window', scene.window_min!==undefined?scene.window_min:'—');
+  set('large-dst', scene.dst_nt!==undefined?scene.dst_nt:'—');
+  set('large-bz', scene.bz_gsm_nt!==undefined?scene.bz_gsm_nt:'—');
+}}
+function switchTab(name){{
+  document.querySelectorAll('#tab-nav [role="tab"]').forEach(function(b){{ b.setAttribute('aria-selected', String(b.dataset.tab===name)); }});
+  var c=document.getElementById('tab-cockpit'), l=document.getElementById('tab-large');
+  if(c) c.classList.toggle('active', name==='cockpit');
+  if(l) l.classList.toggle('active', name==='large');
+  if(name==='large'){{ update(idx); resizePlot(); }}
+}}
+document.querySelectorAll('#tab-nav [role="tab"]').forEach(function(b){{ b.addEventListener('click', function(){{ switchTab(b.dataset.tab); }}); }});
+var largeOrbitSel=document.getElementById('orbit-selector-large');
+if(largeOrbitSel) largeOrbitSel.addEventListener('change', function(){{ var main=document.getElementById('orbit-selector'); if(main) main.value=largeOrbitSel.value; syncWindowForOrbit(); refetch(currentParams()); }});
 (function initFromSearch(){{const q=new URLSearchParams(location.search); if(!q.has('orbit') && !q.has('tle_preset') && !q.has('window_minutes') && !q.has('window_min') && !q.has('window_hours') && !q.has('scale')) return;
  const preset=q.get('orbit')||q.get('tle_preset')||'vanguard'; let wm=q.get('window_minutes')||q.get('window_min'); if(q.get('window_hours')) wm=String(Number(q.get('window_hours'))*60);
  if(!wm) wm=LONG_ORBITS.includes(preset)?'1440':'30'; const sc=q.get('scale'); refetch('tle_preset='+encodeURIComponent(preset)+'&window_minutes='+encodeURIComponent(wm)+(sc?'&scale='+encodeURIComponent(sc):''));}})();
