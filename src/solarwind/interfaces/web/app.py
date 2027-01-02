@@ -244,7 +244,7 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 #tab-nav{{display:flex;gap:8px;padding:6px 12px;border-bottom:1px solid #223;background:#0a1220}}
 #tab-nav button[aria-selected="true"]{{background:#ff8c1a;color:#05070d;font-weight:bold}}
 .tab-panel{{display:none}} .tab-panel.active{{display:block}}
-#tab-large.active{{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:10px;padding:8px 10px;height:calc(100vh - 240px);min-height:560px;overflow:hidden}}
+#panel-large.active{{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:10px;padding:8px 10px;height:calc(100vh - 240px);min-height:560px;overflow:hidden}}
 .large-plane{{border:1px solid #223;background:#05070d;padding:8px;min-height:0;overflow:hidden;display:flex;flex-direction:column}}
 .large-plane h3{{margin:4px 0;font-size:14px}}
 .large-slice{{flex:1;min-height:0;position:relative}}
@@ -252,7 +252,7 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 #large-reference{{border:1px solid #223;background:#0a1220;padding:8px;overflow:auto}}
 #large-reference h3{{margin:5px 0}}
 #large-reference .ref-row{{font-size:13px;margin:3px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
-@media (max-width: 900px) {{#tab-large.active{{grid-template-columns:1fr;grid-template-rows:auto auto auto auto;height:auto;min-height:0}}}}
+@media (max-width: 900px) {{#panel-large.active{{grid-template-columns:1fr;grid-template-rows:auto auto auto auto;height:auto;min-height:0}}}}
 </style></head><body>
 <header title="L1 measurement point -> GSM calculation>
 <div class="header-row-1"><span class="badge {badge_cls_esc}" id="badge">{badge_esc}</span>
@@ -277,7 +277,7 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 </nav>
 </header>
 <span id="status" role="status" aria-live="polite"></span><div id="legend-row" aria-label="Legend"><span><span style="color:#ff8c1a">■</span> Magnetopause (orange)</span><span><span style="color:#2fd67e">■</span> Bow shock / open field lines (green, dashed)</span><span><span style="color:#ffd166">■</span> Radiation belts (yellow, dashed)</span><span><span style="color:#4fc3f7">■</span> Magnetosheath / solar wind</span></div>
-<div id="tab-cockpit" class="tab-panel active" role="tabpanel">
+<div id="panel-cockpit" data-panel="cockpit" class="tab-panel active" role="tabpanel">
 <main>
 <div id="scene-wrap">{fig_html}</div>
 <aside id="panel">
@@ -314,7 +314,7 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 <div id="velocity-vector" class="compact-time">velocity vector</div>
 </div>
 
-<section id="tab-large" class="tab-panel" role="tabpanel" aria-label="Large screen">
+<section id="panel-large" data-panel="large" class="tab-panel" role="tabpanel" aria-label="Large screen">
 <div class="large-plane"><h3>X-Z plane</h3><div class="large-slice" id="large-slice-xz">{large_xz_html}</div></div>
 <div class="large-plane"><h3>X-Y plane</h3><div class="large-slice" id="large-slice-xy">{large_xy_html}</div></div>
 <div class="large-plane"><h3>Y-Z plane</h3><div class="large-slice" id="large-slice-yz">{large_yz_html}</div></div>
@@ -517,10 +517,8 @@ function renderLargeReference(p){{
 }}
 function switchTab(name){{
   document.querySelectorAll('#tab-nav [role="tab"]').forEach(function(b){{ b.setAttribute('aria-selected', String(b.dataset.tab===name)); }});
-  var c=document.getElementById('tab-cockpit'), l=document.getElementById('tab-large');
-  if(c) c.classList.toggle('active', name==='cockpit');
-  if(l) l.classList.toggle('active', name==='large');
-  if(name==='large'){{ update(idx); resizePlot(); }}
+  var _c=document.getElementById('tab-cockpit'), _l=document.getElementById('tab-large'), _cu=document.getElementById('tab-custom'); if(_c) _c.classList.toggle('active', name==='cockpit'); if(_l) _l.classList.toggle('active', name==='large'); if(_cu) _cu.classList.toggle('active', name==='custom');
+  if(name==='large'){{ update(idx); resizePlot(); if(window.requestAnimationFrame) requestAnimationFrame(resizePlot); }}
 }}
 document.querySelectorAll('#tab-nav [role="tab"]').forEach(function(b){{ b.addEventListener('click', function(){{ switchTab(b.dataset.tab); }}); }});
 var largeOrbitSel=document.getElementById('orbit-selector-large');
