@@ -11,7 +11,6 @@ from fastapi import FastAPI, Query, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from solarwind.application.scene_builder import build_scene, WINDOW_MINUTES, LUNAR_WINDOW_HOURS, LONG_KINDS, ORBIT_PRESETS, orbit_kind_for_preset, orbit_preset, supported_windows_min
 from solarwind.domain.types import normalize_drivers
-from solarwind.application.custom_orbits import (add_custom_orbit, list_custom_orbits, get_custom_orbit, preview_points, remove_custom_orbit)
 from solarwind.infrastructure.ingest.drivers import fetch_drivers
 from solarwind.interfaces.web.schemas import serialize_scene
 from solarwind.infrastructure.viz.threejs import build_threejs_scene, build_threejs_html, build_threejs_slice, build_threejs_slice_html, LOCAL_THREE_JS
@@ -45,11 +44,7 @@ def _resolve_scene_params(tle_preset=None, orbit=None, window_minutes=None, wind
         preset = "vanguard"
     if tle_preset is not None and orbit is not None and tle_preset != orbit:
         raise HTTPException(status_code=422, detail="orbit and tle_preset disagree")
-    if isinstance(preset, str) and preset.startswith("custom:"):
-        try: _cspec = get_custom_orbit(preset)
-        except ValueError as exc: raise HTTPException(status_code=422, detail=str(exc)) from exc
-        _custom_kind = _cspec["kind"]
-    elif preset not in ORBIT_PRESETS:
+    if preset not in ORBIT_PRESETS:
         raise HTTPException(status_code=422, detail=f"unknown orbit preset {preset!r}; choices: {sorted(ORBIT_PRESETS)}")
     _SCALES = {"auto":"auto","near":"near","leo":"near","lunar":"lunar","l1":"l1","260":"l1","280":"l1","75":"lunar","20":"near"}
     if scale is not None and scale not in _SCALES:
@@ -58,8 +53,8 @@ def _resolve_scene_params(tle_preset=None, orbit=None, window_minutes=None, wind
     if window_minutes is not None and window_min is not None and window_minutes != window_min:
         raise HTTPException(status_code=422, detail="window_minutes and window_min disagree")
     wm = window_minutes if window_minutes is not None else window_min
-    kind = _custom_kind if isinstance(preset, str) and preset.startswith("custom:") else orbit_preset(preset)["kind"]
-    windows = (30, 120, 360) if isinstance(preset, str) and preset.startswith("custom:") else supported_windows_min(preset)
+    kind = orbit_preset(preset)["kind"]
+    windows = supported_windows_min(preset)
     if window_hours is not None:
         if kind not in ("lunar_transfer", "libration_transfer", "halo", "l1_transfer", "l1_halo", "l2_halo", "eml1_halo"):
             raise HTTPException(status_code=422, detail="window_hours only applies to long-window orbits")
@@ -82,13 +77,13 @@ def _resolve_scene_params(tle_preset=None, orbit=None, window_minutes=None, wind
 def _build_serialized_scene(n_lines=8, tle_preset=None, orbit=None, window_minutes=None,
                             window_min=None, window_hours=None, orbit_kind=None, scale=None, show_all_orbits=None):
     preset, wm, wh, _scale = _resolve_scene_params(tle_preset, orbit, window_minutes, window_min, window_hours, scale, show_all_orbits)
-    kind = get_custom_orbit(preset)["kind"] if isinstance(preset, str) and preset.startswith("custom:") else orbit_preset(preset)["kind"]
+    kind = orbit_preset(preset)["kind"]
     # Accept a preset id (e.g. l1_halo / iss / low_inclination) as orbit_kind:
     # normalise it to that preset's kind, so the UI's exact preset ids work
     # wherever a kind is expected. Unknown values still 422.
     if orbit_kind is not None and orbit_kind in ORBIT_PRESETS:
         orbit_kind = orbit_preset(orbit_kind)["kind"]
-    if orbit_kind is not None and orbit_kind not in ("tle", "kepler", "lunar_transfer", "libration_transfer", "halo", "l1_transfer", "l1_halo", "l2_halo", "eml1_halo"):
+    if orbit_kind is not None and orbit_kind not in ("tle", "lunar_transfer", "libration_transfer", "halo", "l1_transfer", "l1_halo", "l2_halo", "eml1_halo"):
         raise HTTPException(status_code=422, detail="orbit_kind must be one of tle/lunar_transfer/libration_transfer/halo")
     if orbit_kind is not None and orbit_kind != kind:
         raise HTTPException(status_code=422, detail=f"orbit_kind {orbit_kind!r} does not match preset {preset!r} ({kind})")
@@ -160,25 +155,6 @@ def cross_section(plane: str = Query("xz"),
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-@app.get("/api/custom-orbits")
-def custom_orbits_list(): return {"custom_orbits": list_custom_orbits()}
-@app.post("/api/custom-orbits")
-def custom_orbits_create(name: str = Query(...), kind: str = Query(...), tle: str | None = Query(None), altitude_km: float | None = Query(None), inclination_deg: float | None = Query(None), period_min: float | None = Query(None), phase_deg: float | None = Query(None)):
-    try: return add_custom_orbit(name, kind, tle=tle, altitude_km=altitude_km, inclination_deg=inclination_deg, period_min=period_min, phase_deg=phase_deg)
-    except ValueError as exc: raise HTTPException(status_code=422, detail=str(exc)) from exc
-@app.get("/api/custom-orbits/preview")
-def custom_orbits_preview(id: str = Query(...), window_minutes: int = Query(30), step_min: int = Query(2)):
-    try:
-        if window_minutes not in (30, 120, 360): raise ValueError("window_minutes must be one of (30, 120, 360)")
-        if not (1 <= step_min <= 60): raise ValueError("step_min must be in [1, 60]")
-        spec = get_custom_orbit(id)
-        return {"id": id, "kind": spec["kind"], "window_minutes": window_minutes, "step_min": step_min, "points": preview_points(spec, window_min=window_minutes, step_min=step_min)}
-    except ValueError as exc: raise HTTPException(status_code=422, detail=str(exc)) from exc
-@app.delete("/api/custom-orbits/{oid:path}")
-def custom_orbits_delete(oid: str):
-    try: return {"deleted": remove_custom_orbit(oid), "id": oid}
-    except ValueError as exc: raise HTTPException(status_code=422, detail=str(exc)) from exc
-
 def _cockpit_html(scene):
     fig_html = build_threejs_html(scene)
     slice_html = build_threejs_slice_html("xz", data=scene.get("slice_xz", {}), orbit=scene.get("orbit", []), libration_point_gsm=scene.get("libration_point_gsm"), reference_orbits=scene.get("reference_orbits", []))
@@ -229,7 +205,6 @@ def _cockpit_html(scene):
     orbit_options = "".join(
         f'<option value="{html.escape(pid)}"{ " selected" if scene.get("tle_preset")==pid else ""}>{html.escape(ORBIT_PRESETS[pid]["label"])}</option>'
         for pid in ORBIT_PRESETS)
-    orbit_options += "".join("<option value=" + chr(34) + html.escape(c["id"]) + chr(34) + ">" + html.escape("Custom: " + c["name"] + " (" + c["kind"] + ")") + "</option>" for c in list_custom_orbits())
     pdyn_esc = html.escape(str(scene.get("p_dyn_npa"))); rmp_esc = html.escape(str(scene.get("r_mp_re"))); bz_esc = html.escape(str(scene.get("bz_gsm_nt"))); dst_esc = html.escape(str(scene.get("dst_nt", 0))); time_esc = html.escape(_fmt_timestamp_utc(scene.get("timestamp_utc", ""))); initial_time_esc = html.escape(initial_time); regime_esc = html.escape(str(now_p.get("regime", "")))
     return f"""<!DOCTYPE html>
 <html><head><meta charset="utf-8"><meta name='viewport' content='width=device-width, initial-scale=1, viewport-fit=cover'><title>Telemetry Cockpit</title>
@@ -299,7 +274,6 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 <nav id="tab-nav" role="tablist" aria-label="Views">
 <button id="tab-cockpit" role="tab" aria-selected="true" data-tab="cockpit">Tab 1 · Cockpit</button>
 <button id="tab-large" role="tab" aria-selected="false" data-tab="large">Tab 2 · Large screen</button>
-<button id="tab-custom" role="tab" aria-selected="false" data-tab="custom">Tab 3 · Custom orbit</button>
 </nav>
 </header>
 <span id="status" role="status" aria-live="polite"></span><div id="legend-row" aria-label="Legend"><span><span style="color:#ff8c1a">■</span> Magnetopause (orange)</span><span><span style="color:#2fd67e">■</span> Bow shock / open field lines (green, dashed)</span><span><span style="color:#ffd166">■</span> Radiation belts (yellow, dashed)</span><span><span style="color:#4fc3f7">■</span> Magnetosheath / solar wind</span></div>
@@ -359,24 +333,8 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 <div id="large-scale-bar" title="Scale bar: 10 R_E"><span style="display:inline-block;width:100px;border-bottom:2px solid #8fd7ff;border-left:1px solid #8fd7ff;border-right:1px solid #8fd7ff"></span> 10 R_E</div>
 <p class="ref-row">GSM: +X Sun, +Y Dusk, +Z North · Earth centre origin · Empirical model (not MHD).</p>
 </div>
-<section id="tab-custom" data-panel="custom" class="tab-panel" role="tabpanel" aria-label="Custom orbit">
-<h3>Custom orbit — create from TLE or Kepler</h3>
-<p id="custom-note">Kepler is a schematic circular track (no SGP4/SPICE); TLE uses SGP4.</p>
-<label>Kind <select id="custom-kind" aria-label="Custom orbit kind"><option value="tle">TLE (SGP4)</option><option value="kepler" selected>Kepler (altitude / inclination / period / phase)</option></select></label>
-<label>Name <input id="custom-name" type="text" value="my-orbit"></label>
-<textarea id="custom-tle" rows="2" aria-label="TLE lines">1 00005U 58002B   00179.78495062  .00000023  00000-0  28098-4 0  4753
-2 00005  34.2682 348.7242 1859667 331.7664  19.3264 10.82419157413667</textarea>
-<label>Altitude (km) <input id="custom-altitude" type="number" step="1" min="150" max="40000" value="420"></label>
-<label>Inclination (deg) <input id="custom-inclination" type="number" step="0.1" min="0" max="180" value="51.6"></label>
-<label>Period (min) <input id="custom-period" type="number" step="0.1" min="45" max="2880" value="92.8"></label>
-<label>Phase (deg) <input id="custom-phase" type="number" step="1" min="0" max="360" value="10"></label>
-<button id="custom-create" type="button">Create custom orbit</button>
-<button id="custom-preview" type="button">Preview orbit points</button>
-<p id="custom-result">—</p>
-<h3>Saved custom orbits (session)</h3><ul id="custom-list"></ul>
-<button id="custom-load" type="button">Add to visualization</button>
 </section>
-</footer>L1 measurement point -> GSM calculation. Empirical model (IGRF n&lt;=4, Shue/Fairfield), not MHD. GSM: +X Sun, +Y Dusk, +Z North. Drivers from L1 (NOAA SWPC RTSW); boundaries/regimes computed in GSM relative to Earth centre.</footer>
+<footer>L1 measurement point -> GSM calculation. Empirical model (IGRF n&lt;=4, Shue/Fairfield), not MHD. GSM: +X Sun, +Y Dusk, +Z North. Drivers from L1 (NOAA SWPC RTSW); boundaries/regimes computed in GSM relative to Earth centre.</footer>
 <script type="application/json" id="scene-data">{scene_json}</script>
 <script>
 let scene=JSON.parse(document.getElementById('scene-data').textContent);
@@ -559,18 +517,12 @@ function renderLargeReference(p){{
 }}
 function switchTab(name){{
   document.querySelectorAll('#tab-nav [role="tab"]').forEach(function(b){{ b.setAttribute('aria-selected', String(b.dataset.tab===name)); }});
-  document.querySelectorAll('.tab-panel').forEach(function(pn){{ pn.classList.toggle('active', pn.getAttribute('data-panel')===name); }});
+  var _c=document.getElementById('tab-cockpit'), _l=document.getElementById('tab-large'), _cu=document.getElementById('tab-custom'); if(_c) _c.classList.toggle('active', name==='cockpit'); if(_l) _l.classList.toggle('active', name==='large'); if(_cu) _cu.classList.toggle('active', name==='custom');
   if(name==='large'){{ update(idx); resizePlot(); if(window.requestAnimationFrame) requestAnimationFrame(resizePlot); }}
 }}
 document.querySelectorAll('#tab-nav [role="tab"]').forEach(function(b){{ b.addEventListener('click', function(){{ switchTab(b.dataset.tab); }}); }});
 var largeOrbitSel=document.getElementById('orbit-selector-large');
 if(largeOrbitSel) largeOrbitSel.addEventListener('change', function(){{ var main=document.getElementById('orbit-selector'); if(main) main.value=largeOrbitSel.value; syncWindowForOrbit(); refetch(currentParams()); }});
-async function refreshCustomList(){{ try{{ var r=await fetch('/api/custom-orbits'); var d=await r.json(); var ul=document.getElementById('custom-list'); if(ul) ul.innerHTML=(d.custom_orbits||[]).map(function(c){{return '<li>'+c.id+' ('+c.kind+')</li>';}}).join(''); }}catch(e){{}} }}
-async function createCustom(){{ var kind=document.getElementById('custom-kind').value; var q=new URLSearchParams(); q.set('name',document.getElementById('custom-name').value); q.set('kind',kind); if(kind==='tle') q.set('tle',document.getElementById('custom-tle').value); else {{ q.set('altitude_km',document.getElementById('custom-altitude').value); q.set('inclination_deg',document.getElementById('custom-inclination').value); q.set('period_min',document.getElementById('custom-period').value); q.set('phase_deg',document.getElementById('custom-phase').value); }} var r=await fetch('/api/custom-orbits?'+q,{{method:'POST'}}); var d=await r.json(); document.getElementById('custom-result').textContent=r.ok?('Created '+d.id):('Error: '+d.detail); refreshCustomList(); }}
-async function previewCustom(){{ var kind=document.getElementById('custom-kind').value; if(kind!=='kepler'){{ await createCustom(); var id=document.getElementById('custom-name').value; var pr=await fetch('/api/custom-orbits/preview?id='+encodeURIComponent('custom:'+id)); var pd=await pr.json(); document.getElementById('custom-result').textContent=JSON.stringify(pd.points?pd.points.slice(0,3):pd); return; }} var q=new URLSearchParams(); q.set('name',document.getElementById('custom-name').value); q.set('kind','kepler'); q.set('altitude_km',document.getElementById('custom-altitude').value); q.set('inclination_deg',document.getElementById('custom-inclination').value); q.set('period_min',document.getElementById('custom-period').value); q.set('phase_deg',document.getElementById('custom-phase').value); var cr=await fetch('/api/custom-orbits?'+q,{{method:'POST'}}); var cd=await cr.json(); if(!cr.ok){{ document.getElementById('custom-result').textContent='Error: '+cd.detail; return; }} var pr=await fetch('/api/custom-orbits/preview?id='+encodeURIComponent(cd.id)); var pd=await pr.json(); document.getElementById('custom-result').textContent=JSON.stringify(pd.points.slice(0,3)); refreshCustomList(); }}
-var _cc=document.getElementById('custom-create'); if(_cc) _cc.addEventListener('click',createCustom);
-var _cp=document.getElementById('custom-preview'); if(_cp) _cp.addEventListener('click',previewCustom);
-var _cl=document.getElementById('custom-load'); if(_cl) _cl.addEventListener('click',function(){{ var sel=document.getElementById('orbit-selector'); if(sel && sel.value.indexOf('custom:')===0){{ syncWindowForOrbit(); refetch(currentParams()); }} }});
 (function initFromSearch(){{const q=new URLSearchParams(location.search); if(!q.has('orbit') && !q.has('tle_preset') && !q.has('window_minutes') && !q.has('window_min') && !q.has('window_hours') && !q.has('scale')) return;
  const preset=q.get('orbit')||q.get('tle_preset')||'vanguard'; let wm=q.get('window_minutes')||q.get('window_min'); if(q.get('window_hours')) wm=String(Number(q.get('window_hours'))*60);
  if(!wm) wm=LONG_ORBITS.includes(preset)?'1440':'30'; const sc=q.get('scale'); refetch('tle_preset='+encodeURIComponent(preset)+'&window_minutes='+encodeURIComponent(wm)+(sc?'&scale='+encodeURIComponent(sc):''));}})();
