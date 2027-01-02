@@ -186,7 +186,6 @@ def satellite_card(mass_kg: float = Query(1500.0, gt=0), length_m: float = Query
 
 def _cockpit_html(scene):
     fig_html = build_threejs_html(scene)
-    slice_html = build_threejs_slice_html("xz", data=scene.get("slice_xz", {}), orbit=scene.get("orbit", []), libration_point_gsm=scene.get("libration_point_gsm"), reference_orbits=scene.get("reference_orbits", []))
     orb = scene.get("orbit", [])
     now_idx = 0
     for i, p in enumerate(orb):
@@ -252,9 +251,6 @@ main{{display:flex;gap:10px;padding:8px 10px;flex:1;min-height:0;height:auto}}
 #scene-wrap{{flex:1 1 58%;min-height:0;min-width:0}}
 #panel{{border:1px solid #223;background:#0a1220;padding:8px;overflow:auto}}
 #panel h3{{margin:5px 0}} label{{display:block;margin:3px 0;font-size:13px}} #regime,#mlt,#alt,#tle-hint{{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}} #regime,#mlt,#alt{{white-space:nowrap}} #alt{{white-space:nowrap}}
-#slice-wrap{{border-top:1px solid #223;padding:4px 0;flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}} #slice-note{{font-size:12px;line-height:1.4;max-width:100%;overflow-wrap:break-word;white-space:normal}}
-#slice-wrap .slice-head{{display:flex;gap:8px;align-items:center;font-size:13px;margin:4px 0}}
-#slice2d{{width:100%;flex:1;min-height:0;background:#05070d;border:1px solid #223;position:relative;overflow:hidden}} #slice2d .slice3d-wrap{{height:100%}}
 #timeline{{display:flex;gap:10px;align-items:center;padding:6px 12px;border-top:1px solid #223;font-size:13px;flex-wrap:wrap;position:static}} #current-time-regime{{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;font-size:12px}} body{{padding-bottom:calc(12px + env(safe-area-inset-bottom, 0px))}}
 #timeline input[type=range]{{flex:1}}
 footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9ab;font-size:12px}}
@@ -268,7 +264,6 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
   #scene-wrap{{flex:none;height:52dvh;min-height:320px;max-height:460px;width:100%}}
   #panel{{flex:none;width:100%;max-height:none;overflow:visible}}
   #panel label{{display:inline-block;margin:3px 8px 3px 0}}
-  #slice2d{{flex:none;height:auto;min-height:320px;max-height:460px}}
   #timeline{{flex-wrap:wrap}}
 }}
 #tab-nav{{display:flex;gap:8px;padding:6px 12px;border-bottom:1px solid #223;background:#0a1220}}
@@ -352,13 +347,6 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 <label><input type="checkbox" data-layer="orbit" checked> Orbit track</label>
 <label><input type="checkbox" data-layer="dipole" checked> Dipole axis</label>
 <label><input type="checkbox" id="show_all_orbits" data-layer="reference_orbits"{{" checked" if scene.get("show_all_orbits") else ""}}> Reference orbits layer (dashed)</label></details>
-<div id="slice-wrap">
-<div class="slice-head"><span>Plane</span>
-<select id="plane-selector" aria-label="Plane selector">
-<option value="3d">3D</option><option value="xz" selected>X-Z</option><option value="xy">X-Y</option><option value="yz">Y-Z</option></select>
-</div>
-<div id="slice2d">{slice_html}</div><div id="slice-note">Reference orbits (dashed, single scale, honest projection; auto-scale/inset for r&gt;20 R_E): GEO 6.6, Moon ~60.3, L1 ~235 R_E. Zones (schematic): magnetosphere (green, inside orange magnetopause); magnetosheath (orange to green dashed bow shock); tail band (red); belts (yellow dashed). X-Z plane: +X Sun (Sun direction), +Z North; X-Y plane: +X Sun, +Y Dusk; Y-Z plane: +Y Dusk, +Z North.</div>
-</div>
 <div id="scale-bar" style="margin:4px 0;font-size:12px;color:#8fd7ff" title="Scale bar: 10 R_E in GSM (Earth-centre origin)"><span style="display:inline-block;width:100px;border-bottom:2px solid #8fd7ff;border-left:1px solid #8fd7ff;border-right:1px solid #8fd7ff"></span> 10 R_E
 </aside>
 </main>
@@ -375,7 +363,7 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 <div class="large-plane"><h3>X-Z plane</h3><div class="large-slice" id="large-slice-xz">{large_xz_html}</div></div>
 <div class="large-plane"><h3>X-Y plane</h3><div class="large-slice" id="large-slice-xy">{large_xy_html}</div></div>
 <div class="large-plane"><h3>Y-Z plane</h3><div class="large-slice" id="large-slice-yz">{large_yz_html}</div></div>
-<div id="large-reference"><h3>Reference</h3>
+<div id="large-reference"><h3>Reference</h3><div id="slice-note">Reference orbits (dashed, single scale, honest projection; auto-scale/inset for r&gt;20 R_E): GEO 6.6, Moon ~60.3, L1 ~235 R_E. Zones (schematic): magnetosphere (green, inside orange magnetopause); magnetosheath (orange to green dashed bow shock); tail band (red); belts (yellow dashed). X-Z plane: +X Sun (Sun direction), +Z North; X-Y plane: +X Sun, +Y Dusk; Y-Z plane: +Y Dusk, +Z North.</div>
 <p class="ref-row">Orbit <select id="orbit-selector-large" aria-label="Orbit selector (large screen)">{orbit_options}</select></p>
 <p class="ref-row">Ephemeris: <span id="large-ephemeris">{ephemeris_label}</span> ({html.escape(str(scene.get('orbit_kind', '')))})</p>
 <p class="ref-row">Time: <span id="large-time">{initial_time_esc}</span></p>
@@ -446,26 +434,7 @@ footer{{padding:12px 12px calc(12px + env(safe-area-inset-bottom, 0px));color:#9
 <script>
 let scene=JSON.parse(document.getElementById('scene-data').textContent);
 let orb=scene.orbit||[];
-let idx=parseInt(document.getElementById('scrub').value,10), timer=null, sliceMode='xz';
-async function rebuildSlice(mode){{ if(mode==='3d'){{ document.getElementById('slice2d').style.display='none'; return; }}
- document.getElementById('slice2d').style.display='';
- if(window.__threejsSliceRenderer){{ try{{ window.__threejsSliceRenderer.dispose(); }}catch(e){{}} }} window.__threejsSliceRenderer=null;
- try{{ const r=await fetch('/api/cross-section?plane='+encodeURIComponent(mode)+'&orbit='+encodeURIComponent(JSON.stringify(scene.orbit||[]))); if(!r.ok) throw new Error('HTTP '+r.status); const d=await r.json();
- if(!d.threejs) return; window.__threejsSlicePayload=d.threejs;
- var wrap=document.getElementById('slice2d'); wrap.innerHTML='';
- var inner=document.createElement('div'); inner.id='slice3d-wrap'; inner.className='slice3d-wrap';
- inner.style.cssText='width:100%;height:100%;min-height:300px;position:relative'; wrap.appendChild(inner);
- var rb=document.createElement('button'); rb.id='reset-slice-view'; rb.type='button'; rb.title='Reset view';
- rb.style.cssText='position:absolute;top:8px;right:8px;z-index:10'; rb.textContent='Reset view'; inner.appendChild(rb);
- var scr=document.createElement('script'); scr.type='application/json'; scr.id='slice3d-data'; scr.textContent=JSON.stringify(d.threejs); wrap.appendChild(scr);
- var src=document.createElement('script'); src.src='/static/three.min.js';
- src.onload=function(){{ var s=document.createElement('script'); s.textContent=window.__threejsSliceScript||''; wrap.appendChild(s); if(window.threejsSliceUpdateNow) threejsSliceUpdateNow(idx); }};
- wrap.appendChild(src);
- }}catch(e){{ console.error('slice refetch failed',e); }} }}
-async function setPlane(mode){{ sliceMode=mode; const sel=document.getElementById('plane-selector'); if(sel) sel.value=mode;
- const sceneWrap=document.getElementById('scene-wrap'); if(sceneWrap) sceneWrap.style.display='';
- if(mode==='3d'){{ document.getElementById('slice2d').style.display='none'; return; }}
- await rebuildSlice(mode); renderOrbitPoints2D(); bindOrbitPoints2D(); update(idx); }}
+let idx=parseInt(document.getElementById('scrub').value,10), timer=null;
 function fmtTime(iso){{try{{const d=new Date(iso); return String(d.getUTCHours()).padStart(2,'0')+':'+String(d.getUTCMinutes()).padStart(2,'0')+':'+String(d.getUTCSeconds()).padStart(2,'0')+' UTC';}}catch(e){{return iso;}}}}
 function gd(){{return document.getElementById('threejs-wrap');}}
 let localView='local';
@@ -500,17 +469,14 @@ function update(i){{ if(!orb.length || !Number.isInteger(i)) return;
  if(p.velocity_gsm_kms){{const vEl=document.getElementById('velocity-vector'); if(vEl) vEl.textContent='v = '+p.velocity_gsm_kms.map(Number).join(', ')+' km/s';}}
  if(p.time){{document.getElementById('current-time-regime').textContent=fmtTime(p.time)+' · '+p.regime; const tl=document.getElementById('timeline-label'); if(tl&&orb.length>1){{const hrs=(new Date(p.time)-new Date(orb[0].time))/3600000; tl.textContent=(hrs>=24?('T+'+Math.round(hrs/24)+'d '+Math.round(hrs%24)+'h'):('T+'+Math.round(hrs)+'h'));}}}}
  if(window.threejsUpdateNow) threejsUpdateNow(idx0);
- if(window.threejsSliceUpdateNow) threejsSliceUpdateNow(idx0);
  if(window.threejsSliceUpdateNow_large_xz) threejsSliceUpdateNow_large_xz(idx0);
  if(window.threejsSliceUpdateNow_large_xy) threejsSliceUpdateNow_large_xy(idx0);
  if(window.threejsSliceUpdateNow_large_yz) threejsSliceUpdateNow_large_yz(idx0);
  renderLargeReference(p);
 }}
-document.getElementById('plane-selector').addEventListener('change',e=>setPlane(e.target.value));
 renderOrbitPoints2D(); bindOrbitPoints2D();
 function bindThreejsOrbit(){{ /* Three.js raycast picking is bound inside build_threejs_html */ }}
 bindThreejsOrbit();
-(function(){{ var b2b=document.getElementById('reset-slice-view'); function _rs(){{ if(window.resetSliceView) window.resetSliceView(); else if(window.threejsResetSliceView) window.threejsResetSliceView(); }} if(b2b && !b2b.dataset.bound){{ b2b.dataset.bound='1'; b2b.addEventListener('click', _rs); }} }})();
 document.getElementById('view-l1').addEventListener('click',()=>setLocalView('l1'));
 document.getElementById('view-local').addEventListener('click',()=>setLocalView('local'));
 let playing=false;
@@ -520,7 +486,7 @@ document.getElementById('scrub').addEventListener('input',e=>update(parseInt(e.t
 document.getElementById('play').addEventListener('click',playTimeline);
 document.getElementById('pause').addEventListener('click',pauseTimeline);
 document.querySelectorAll('[data-layer]').forEach(cb=>cb.addEventListener('change',()=>{{
- window.__layerState=window.__layerState||{{}}; window.__layerState[cb.dataset.layer]=cb.checked; if(window.threejsSetLayer) threejsSetLayer(cb.dataset.layer, cb.checked); if(window.threejsSetSliceLayer) threejsSetSliceLayer(cb.dataset.layer, cb.checked);
+ window.__layerState=window.__layerState||{{}}; window.__layerState[cb.dataset.layer]=cb.checked; if(window.threejsSetLayer) threejsSetLayer(cb.dataset.layer, cb.checked);
  if(window.threejsSetSliceLayer_large_xz) threejsSetSliceLayer_large_xz(cb.dataset.layer, cb.checked);
  if(window.threejsSetSliceLayer_large_xy) threejsSetSliceLayer_large_xy(cb.dataset.layer, cb.checked);
  if(window.threejsSetSliceLayer_large_yz) threejsSetSliceLayer_large_yz(cb.dataset.layer, cb.checked);}}));
@@ -573,7 +539,7 @@ async function refetch(params){{try{{const resp=await fetch('/api/scene?' +param
  document.getElementById('m-time').textContent=fmtTime(d.timestamp_utc);
  const scrub=document.getElementById('scrub'); scrub.max=Math.max(orb.length-1,0); scrub.value=0;
  if(timer){{clearInterval(timer); timer=null; playing=false;}}
- syncControlsFromResponse(d); await rebuildFigure(params); await rebuildSlice(sliceMode); bindThreejsOrbit(); renderOrbitPoints2D(); bindOrbitPoints2D(); update(0);}}catch(e){{console.error('refetch failed',e); const st=document.getElementById('status'); if(st) st.textContent='Error: '+e.message;}}}}
+ syncControlsFromResponse(d); await rebuildFigure(params); bindThreejsOrbit(); renderOrbitPoints2D(); bindOrbitPoints2D(); update(0);}}catch(e){{console.error('refetch failed',e); const st=document.getElementById('status'); if(st) st.textContent='Error: '+e.message;}}}}
 document.getElementById('btn-refresh').addEventListener('click',()=>refetch(currentParams()));
 function currentParams(){{const sel=document.getElementById('orbit-selector'); const preset=sel?sel.value:(scene.tle_preset||'vanguard');
  const wsel=document.getElementById('window-selector'); let w=wsel?wsel.value:String(scene.window_min||30);
@@ -599,7 +565,6 @@ document.getElementById('scale-switch').addEventListener('change',async e=>{{con
  if(window.setThreejsRange) setThreejsRange(rng[0], rng[1]);}});
 function resizePlot(){{ // Single renderer only: resize the live renderer in place, never re-init. Update camera aspect so crossing @media (max-width: 900px) does not leave a stale second view.
    const wrap=document.getElementById('threejs-wrap'); if(wrap && window.__threejsRenderer){{ const w=wrap.clientWidth||0, h=wrap.clientHeight||0; if(w && h){{ window.__threejsRenderer.setSize(w,h); if(window.__threejsCamera){{ window.__threejsCamera.aspect=w/h; window.__threejsCamera.updateProjectionMatrix(); }} }} }}
-   const swrap=document.getElementById('slice3d-wrap'); if(swrap && window.__threejsSliceRenderer){{ const w2=swrap.clientWidth||0, h2=swrap.clientHeight||0; if(w2 && h2) window.__threejsSliceRenderer.setSize(w2,h2); }}
  [["slice3d-wrap-large-xz","__threejsSliceRenderer_large_xz"],["slice3d-wrap-large-xy","__threejsSliceRenderer_large_xy"],["slice3d-wrap-large-yz","__threejsSliceRenderer_large_yz"]].forEach(function(pair){{ var w=document.getElementById(pair[0]); var r=window[pair[1]]; if(w && r){{ var ww=w.clientWidth||0, hh=w.clientHeight||0; if(ww && hh) r.setSize(ww,hh); }} }}); }} window.addEventListener('resize',resizePlot); window.addEventListener('orientationchange',resizePlot); if(window.matchMedia) try{{ window.matchMedia('(max-width: 900px)').addEventListener('change',resizePlot); }}catch(e){{}} const layersDetails=document.getElementById('layers-details'); if(layersDetails && window.matchMedia('(min-width: 901px)').matches) layersDetails.open=true;
 window.__layerState={{}}; document.querySelectorAll('[data-layer]').forEach(cb=>{{ window.__layerState[cb.dataset.layer]=cb.checked; }}); if(window.__applyThreejsLayers) __applyThreejsLayers();
 update(idx);

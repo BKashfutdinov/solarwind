@@ -71,8 +71,8 @@ def test_index_cockpit_markers(client, monkeypatch):
                    "REGIME", "MLT", "LAYERS", "Play", "Pause", "Empirical model"]:
         assert needle in r.text
     assert 'data-layer="magnetopause"' in r.text
-    assert 'id="plane-selector"' in r.text and 'value="xz"' in r.text and 'value="yz"' in r.text
-    assert r.text.count('id="slice2d"') == 1
+    assert 'id="plane-selector"' not in r.text and 'id="slice2d"' not in r.text
+    assert 'id="scene-wrap"' in r.text and r.text.count('id="slice3d-wrap"') == 0  # Tab 1: 3D scene only
     assert "L1 measurement point" in r.text and "GSM" in r.text and 'id="scale-bar"' in r.text and "Earth centre" in r.text
     assert "current-time-regime" in r.text and "id=\"scrub-label\"" not in r.text
     assert "00:00:00 UTC" in r.text
@@ -167,8 +167,9 @@ def test_timeline_now_sync_threejs(client, monkeypatch):
     assert 'id="scrub"' in r.text and 'id="play"' in r.text and 'id="pause"' in r.text
     assert "playTimeline" in r.text and "pauseTimeline" in r.text
     assert 'id="velocity-vector"' in r.text
-    # NOW sync: both Three.js views are updated from the same index.
-    assert "threejsUpdateNow(idx0)" in r.text and "threejsSliceUpdateNow(idx0)" in r.text
+    # NOW sync: 3D scene + Tab 2 large planes updated from the same index (Tab 1 has no slice).
+    assert "threejsUpdateNow(idx0)" in r.text and "threejsSliceUpdateNow(idx0)" not in r.text
+    assert "threejsSliceUpdateNow_large_xz(idx0)" in r.text
     assert "threejs-velocity-line" in r.text and "threejs-velocity-2d" in r.text
 
 def test_threejs_now_and_velocity_payload():
@@ -216,7 +217,7 @@ def test_tab2_large_screen_three_planes_and_reference(client, monkeypatch):
         assert f'id="slice3d-data-large_{plane}"' in r.text
         assert f"threejsSliceUpdateNow_large_{plane}" in r.text
         assert f"threejsSetSliceLayer_large_{plane}" in r.text
-    assert r.text.count('id="slice3d-wrap"') == 1  # Tab 1 slice untouched
+    assert r.text.count('id="slice3d-wrap"') == 0  # Tab 1 has no slice (3D scene only)
     # Fourth panel: orbit selector + reference info
     assert 'id="large-reference"' in r.text and 'id="orbit-selector-large"' in r.text
     for needle in ["Regime", "MLT", "GSM", "Velocity", "Local", "Ephemeris", "Window", "Scale", "Dst", "Drivers", "large-scale-bar"]:
@@ -295,5 +296,5 @@ def test_tab2_large_trajectory_all_planes(client, monkeypatch):
     for plane in ("xz", "xy", "yz"):
         assert f"threejsSliceUpdateNow_large_{plane}(idx0)" in r.text
         assert f'id="slice3d-data-large_{plane}"' in r.text
-    assert r.text.count("orbit_projection") >= 3  # one per large plane (+ Tab 1)
+    assert r.text.count("orbit_projection") >= 3  # one per large plane
     assert r.text.count("NOW_2d") >= 3
