@@ -206,7 +206,7 @@ def test_tab2_large_screen_three_planes_and_reference(client, monkeypatch):
     # (getElementById('tab-large') returned the button, so .active never
     # landed on the panel and Tab 2 stayed hidden).
     assert 'id="panel-cockpit"' in r.text and 'id="panel-large"' in r.text
-    assert r.text.count('data-panel="') == 2
+    assert r.text.count('data-panel="') == 3  # cockpit + large + custom
     assert "pn.getAttribute('data-panel')" in r.text
     assert "getElementById('tab-cockpit')" not in r.text and "getElementById('tab-large')" not in r.text
     # Three planes, each reusing the existing slice renderer with distinct instance ids
